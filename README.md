@@ -16,15 +16,16 @@
                       ┌────────────────────────────────────────────┘             └────────────────────┐
                       ▼                                                                               ▼
       ┌──────────────────────────────┐                                                ┌──────────────────────────────┐
-      │  Local Lean Compute          │                                                │  External Managed Services   │
+      │  Local Lean Compute & Disk   │                                                │  External Managed Services   │
       │  • pypdf (streaming, pagewise│                                                │  • PostgreSQL (SQLAlchemy +  │
-      │  • Quantized ONNX MiniLM-L6  │                                                │    Alembic + chunk vectors)  │
-      │    (384-d, no PyTorch)       │                                                │  • Cloudflare R2 / S3        │
-      │  • Per-user FAISS CPU LRU    │                                                │    (PDFs, Audio, Reports)    │
-      │    rebuilt on demand from DB │                                                │  • Sarvam AI SDK             │
-      │  • ReportLab + python-docx   │                                                │    (Chat, Doc AI OCR,        │
-      └──────────────────────────────┘                                                │     Translate, Bulbul TTS)   │
-                                                                                      └──────────────────────────────┘
+      │  • Local UPLOAD_DIR Storage  │                                                │    Alembic + chunk vectors)  │
+      │    (PDFs, Audio, Reports)    │                                                │  • Sarvam AI SDK             │
+      │  • Quantized ONNX MiniLM-L6  │                                                │    (Chat, Doc AI OCR,        │
+      │    (384-d, no PyTorch)       │                                                │     Translate, Bulbul TTS)   │
+      │  • Per-user FAISS CPU LRU    │                                                └──────────────────────────────┘
+      │    rebuilt on demand from DB │
+      │  • ReportLab + python-docx   │
+      └──────────────────────────────┘
 ```
 
 ### Key Low-Memory Engineering Decisions
@@ -52,7 +53,7 @@ Measured locally using `backend/scripts/benchmark_memory.py` (Python 3.14.3, `on
 | After 4 concurrent query embeddings | 202.88 MB |
 | **Peak RSS observed** | **207.91 MB** |
 
-> **Deployment Note**: While local benchmarks peak at ~208 MB (~304 MB headroom below Render Free's 512 MB limit), actual Linux container RSS under high simultaneous traffic or very large PDFs depends on OS page allocator behavior (`MALLOC_ARENA_MAX=2` is set in `render.yaml`) and PostgreSQL connection load. Keep `MAX_CONCURRENT_PROCESSING=1` and `--workers 1` on Render Free. Also note Render Free web services spin down after 15 minutes of inactivity (~1 minute cold start) and Render Free PostgreSQL databases expire after 30 days (use a managed PostgreSQL provider such as Neon or Supabase free/paid tiers for persistent DBs).
+> **Deployment Note**: While local benchmarks peak at ~208 MB (~304 MB headroom below Render Free's 512 MB limit), actual Linux container RSS under high simultaneous traffic or very large PDFs depends on OS page allocator behavior (`MALLOC_ARENA_MAX=2` is set in `render.yaml`) and PostgreSQL connection load. Keep `MAX_CONCURRENT_PROCESSING=1` and `--workers 1` on Render Free. Also note that local filesystem storage (`UPLOAD_DIR`, defaulting to `backend/uploads/`) **may not persist on hosting platforms with ephemeral filesystems** (such as Render Free web services across restarts/redeploys), and Render Free PostgreSQL databases expire after 30 days.
 
 ---
 
@@ -67,7 +68,7 @@ Measured locally using `backend/scripts/benchmark_memory.py` (Python 3.14.3, `on
 │   │   ├── models/               # SQLAlchemy 2.0 models (11 tables)
 │   │   ├── routes/               # FastAPI routers (auth, papers, chat, summary, comparison, gaps, search, ocr, translation, audio, reports, dashboard, health)
 │   │   ├── schemas/              # Pydantic v2 request/response schemas
-│   │   ├── services/             # Business logic, Sarvam AI integration, ONNX, FAISS, R2 storage
+│   │   ├── services/             # Business logic, Sarvam AI integration, ONNX, FAISS, local storage
 │   │   ├── utils/                # MemoryMonitor, chunking, validators
 │   │   └── main.py               # FastAPI app factory & CORS
 │   ├── scripts/
@@ -107,7 +108,7 @@ python -m venv .venv
 pip install -r requirements.txt
 python scripts/download_onnx_model.py --output-dir ./models/all-MiniLM-L6-v2-onnx
 cp .env.example .env
-# Edit .env with your DATABASE_URL, SARVAM_API_KEY, JWT_SECRET, and R2/S3 credentials
+# Edit .env with your DATABASE_URL, SARVAM_API_KEY, JWT_SECRET, and optional UPLOAD_DIR
 python -m alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
@@ -133,7 +134,7 @@ See `.env.example` and `backend/.env.example` for the complete template:
 - `SARVAM_API_KEY`: Sarvam AI subscription key (Chat, Document AI OCR, Text Translate, Bulbul TTS).
 - `JWT_SECRET`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`: JWT signing settings.
 - `FRONTEND_ORIGIN`: Allowed CORS origin(s) (e.g., `https://indicresearchmind.vercel.app`).
-- `STORAGE_PROVIDER`, `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_BUCKET`: Cloudflare R2 or S3-compatible credentials.
+- `UPLOAD_DIR`: Local directory for uploaded PDFs, generated reports, and audio files (defaults to `backend/uploads/`). Note: ephemeral hosting filesystems do not persist local files across redeploys or restarts.
 - `USE_ONNX`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL_DIR`, `EMBEDDING_BATCH_SIZE`, `VECTOR_ADD_BATCH_SIZE`: Embedding configuration.
 - `MAX_CONCURRENT_PROCESSING`, `MAX_DOCUMENT_SIZE_MB`, `MAX_PDF_PAGES`, `MAX_OCR_PAGES`, `MEMORY_LIMIT_MB`, `MEMORY_SOFT_LIMIT_MB`: Render Free resource guardrails.
 
@@ -167,7 +168,7 @@ npm run build
 ## Production Deployment
 
 1. **Managed PostgreSQL**: Provision a PostgreSQL instance (e.g., Neon, Supabase, or Render PostgreSQL) and copy the connection URI to `DATABASE_URL`.
-2. **Cloudflare R2**: Create an R2 bucket and S3 API token; set `STORAGE_PROVIDER=r2`, `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, and `STORAGE_BUCKET`.
+2. **Local File Storage**: Files are stored under `UPLOAD_DIR` (default `backend/uploads/`). If deploying to a host with an ephemeral filesystem, attach a persistent disk mounted at `UPLOAD_DIR` so uploaded PDFs and artifacts survive restarts.
 3. **Backend on Render**:
    - Connect the repository using the root `render.yaml` (`rootDir: backend`).
    - Build command installs `requirements.txt`, downloads the quantized ONNX model (~22 MB), and runs `python -m alembic upgrade head`.

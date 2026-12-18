@@ -22,13 +22,13 @@ from app.services.storage_service import storage_service
 from app.services.vector_service import vector_service
 from app.utils.chunking import chunk_pages
 from app.utils.memory_monitor import memory_monitor
-from app.utils.validators import sanitize_filename
+from app.utils.validators import validate_pdf_upload
 
 logger = logging.getLogger(__name__)
 
 
 class PaperService:
-    """Coordinates memory-safe PDF ingestion, R2 persistence, and chunk indexing."""
+    """Coordinates memory-safe PDF ingestion, local disk storage, and chunk indexing."""
 
     async def upload_and_process(
         self,
@@ -45,14 +45,18 @@ class PaperService:
     ) -> tuple[ResearchPaper, ProcessingJob]:
         memory_monitor.check_memory_budget("paper_upload")
 
-        safe_name = sanitize_filename(file.filename or "paper.pdf")
+        safe_name = validate_pdf_upload(file.filename, file.content_type)
         tmp_path, size_bytes = await pdf_service.stream_upload_to_temp(file)
 
         paper_id = str(uuid.uuid4())
-        storage_key = f"users/{user.id}/papers/{paper_id}/{safe_name}"
+        unique_filename = f"{paper_id}_{safe_name}"
+        storage_key = f"papers/{user.id}/{unique_filename}"
+        saved_to_disk = False
+        db_committed = False
 
         try:
-            await storage_service.upload_file(storage_key, tmp_path, "application/pdf")
+            stored_path = await storage_service.save_file(storage_key, tmp_path)
+            saved_to_disk = True
 
             paper = ResearchPaper(
                 id=paper_id,
@@ -78,21 +82,26 @@ class PaperService:
             db.add(paper)
             db.add(job)
             await db.commit()
+            db_committed = True
 
             await self._process_local_pdf(
                 db=db,
                 user=user,
                 paper=paper,
                 job=job,
-                pdf_path=tmp_path,
+                pdf_path=stored_path,
                 use_ocr_if_scanned=use_ocr_if_scanned,
             )
             await db.refresh(paper)
             await db.refresh(job)
             return paper, job
         except HTTPException:
+            if saved_to_disk and not db_committed:
+                await storage_service.delete_file(storage_key)
             raise
         except Exception as exc:
+            if saved_to_disk and not db_committed:
+                await storage_service.delete_file(storage_key)
             logger.exception("Unexpected error uploading paper %s", paper_id)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -216,35 +225,32 @@ class PaperService:
         if language:
             paper.language = language
 
-        tmp_path = await storage_service.download_to_temp_file(paper.storage_key, suffix=".pdf")
-        try:
-            paper.status = "processing"
-            paper.error_message = None
-            job = ProcessingJob(
-                user_id=user.id,
-                paper_id=paper.id,
-                job_type="ocr" if force_ocr else "reprocess",
-                status="processing",
-                progress_pct=15,
-            )
-            db.add(job)
-            await db.commit()
+        local_path = storage_service.get_existing_path(paper.storage_key)
+        paper.status = "processing"
+        paper.error_message = None
+        job = ProcessingJob(
+            user_id=user.id,
+            paper_id=paper.id,
+            job_type="ocr" if force_ocr else "reprocess",
+            status="processing",
+            progress_pct=15,
+        )
+        db.add(job)
+        await db.commit()
 
-            await self._process_local_pdf(
-                db=db,
-                user=user,
-                paper=paper,
-                job=job,
-                pdf_path=tmp_path,
-                use_ocr_if_scanned=True,
-                force_ocr=force_ocr,
-                ocr_content_type=content_type,
-            )
-            await db.refresh(paper)
-            await db.refresh(job)
-            return paper, job
-        finally:
-            tmp_path.unlink(missing_ok=True)
+        await self._process_local_pdf(
+            db=db,
+            user=user,
+            paper=paper,
+            job=job,
+            pdf_path=local_path,
+            use_ocr_if_scanned=True,
+            force_ocr=force_ocr,
+            ocr_content_type=content_type,
+        )
+        await db.refresh(paper)
+        await db.refresh(job)
+        return paper, job
 
     async def get_user_paper(
         self, db: AsyncSession, user_id: str, paper_id: str
@@ -302,7 +308,7 @@ class PaperService:
         storage_key = paper.storage_key
         await db.delete(paper)
         await db.commit()
-        await storage_service.delete_object(storage_key)
+        await storage_service.delete_file(storage_key)
         await vector_service.invalidate_user_index(user_id)
 
 

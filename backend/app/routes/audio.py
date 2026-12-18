@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -67,8 +68,8 @@ async def stream_audio(
     db: AsyncSession = Depends(get_db),
 ):
     audio = await audio_service.get_audio_file(db, current_user.id, audio_id)
-    data, mime = await storage_service.download_bytes(audio.storage_key)
-    return Response(content=data, media_type=mime or audio.mime_type)
+    file_path = storage_service.get_existing_path(audio.storage_key)
+    return FileResponse(path=file_path, media_type=audio.mime_type or "audio/wav")
 
 
 @router.get("/{audio_id}/download")
@@ -78,11 +79,11 @@ async def download_audio(
     db: AsyncSession = Depends(get_db),
 ):
     audio = await audio_service.get_audio_file(db, current_user.id, audio_id)
-    data, mime = await storage_service.download_bytes(audio.storage_key)
-    return Response(
-        content=data,
-        media_type=mime or audio.mime_type,
-        headers={"Content-Disposition": f'attachment; filename="summary_{audio.id}.wav"'},
+    file_path = storage_service.get_existing_path(audio.storage_key)
+    return FileResponse(
+        path=file_path,
+        media_type=audio.mime_type or "audio/wav",
+        filename=f"summary_{audio.id}.wav",
     )
 
 

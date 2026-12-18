@@ -55,11 +55,40 @@ SUPPORTED_DOC_AI_LANGUAGES: dict[str, str] = {
 _FILENAME_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
+_ALLOWED_PDF_CONTENT_TYPES = {
+    "application/pdf",
+    "application/x-pdf",
+    "application/octet-stream",
+    "",
+}
+
+
+def validate_pdf_upload(filename: str | None, content_type: str | None = None) -> str:
+    """Validate that the uploaded file is a PDF by extension and MIME type."""
+    if not filename or not filename.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A PDF filename is required.",
+        )
+    if not Path(filename.strip()).name.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only PDF (.pdf) files are allowed.",
+        )
+    normalized_ct = (content_type or "").split(";")[0].strip().lower()
+    if normalized_ct not in _ALLOWED_PDF_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid content type '{normalized_ct}'. Only PDF files are allowed.",
+        )
+    return sanitize_filename(filename)
+
+
 def sanitize_filename(filename: str) -> str:
-    """Sanitize uploaded filename while preserving extension."""
+    """Sanitize uploaded filename while preserving its .pdf extension."""
     base = Path(filename or "paper.pdf").name
     cleaned = _FILENAME_SAFE_RE.sub("_", base).strip("._")
-    if not cleaned:
+    if not cleaned or cleaned.lower() == ".pdf":
         cleaned = "paper.pdf"
     if not cleaned.lower().endswith(".pdf"):
         cleaned = f"{cleaned}.pdf"

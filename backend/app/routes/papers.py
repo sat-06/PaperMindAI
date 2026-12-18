@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,7 +92,7 @@ async def upload_paper(
     detail = PaperDetailResponse.model_validate(paper)
     detail.chunks_preview = [PaperChunkResponse.model_validate(c) for c in chunks]
     detail.latest_job = ProcessingJobResponse.model_validate(job)
-    detail.download_url = await storage_service.generate_presigned_url(paper.storage_key)
+    detail.download_url = f"/api/papers/{paper.id}/download"
     return detail
 
 
@@ -126,7 +127,7 @@ async def get_paper(
     detail = PaperDetailResponse.model_validate(paper)
     detail.chunks_preview = [PaperChunkResponse.model_validate(c) for c in chunks]
     detail.latest_job = ProcessingJobResponse.model_validate(latest_job) if latest_job else None
-    detail.download_url = await storage_service.generate_presigned_url(paper.storage_key)
+    detail.download_url = f"/api/papers/{paper.id}/download"
     return detail
 
 
@@ -163,11 +164,11 @@ async def download_paper(
     db: AsyncSession = Depends(get_db),
 ):
     paper = await paper_service.get_user_paper(db, current_user.id, paper_id)
-    content, content_type = await storage_service.download_bytes(paper.storage_key)
-    return Response(
-        content=content,
-        media_type=content_type or "application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{paper.original_filename}"'},
+    file_path = storage_service.get_existing_path(paper.storage_key)
+    return FileResponse(
+        path=file_path,
+        media_type="application/pdf",
+        filename=paper.original_filename,
     )
 
 

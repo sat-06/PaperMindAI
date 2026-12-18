@@ -44,3 +44,5 @@ services:
         value: "512"
       - key: MEMORY_SOFT_LIMIT_MB
         value: "420"
+      - key: UPLOAD_DIR
+        value: ./uploads

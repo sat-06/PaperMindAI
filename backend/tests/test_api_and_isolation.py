@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import patch
+from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen import canvas
 from sqlalchemy import update
 
 from app.core.config import get_settings
 from app.models.user import User
-from app.services.storage_service import ObjectStorageService
+from app.services.storage_service import LocalStorageService
 
 
 def make_sample_pdf_bytes(title: str, body_paragraphs: list[str]) -> bytes:
@@ -165,13 +166,20 @@ async def test_pdf_upload_onnx_faiss_search_and_user_isolation(client):
         ],
     )
 
-    # Reject non-PDF upload
+    # Reject non-PDF upload by magic header and by extension
     bad_upload = await client.post(
         "/api/papers/upload",
         headers={"Authorization": f"Bearer {token_a}"},
         files={"file": ("not_a_pdf.pdf", b"plain text content", "application/pdf")},
     )
     assert bad_upload.status_code == 400
+
+    bad_ext = await client.post(
+        "/api/papers/upload",
+        headers={"Authorization": f"Bearer {token_a}"},
+        files={"file": ("notes.txt", b"%PDF-1.4 fake", "text/plain")},
+    )
+    assert bad_ext.status_code == 400
 
     # Valid upload by User A
     up = await client.post(
@@ -192,6 +200,26 @@ async def test_pdf_upload_onnx_faiss_search_and_user_isolation(client):
     assert paper["page_count"] == 2
     assert paper["chunk_count"] >= 2
     paper_id = paper["id"]
+    assert paper["download_url"] == f"/api/papers/{paper_id}/download"
+
+    # Download returns valid local PDF bytes
+    dl = await client.get(
+        f"/api/papers/{paper_id}/download",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert dl.status_code == 200
+    assert dl.content[:5] == b"%PDF-"
+
+    # Duplicate original filename succeeds without overwriting the first paper
+    up_dup = await client.post(
+        "/api/papers/upload",
+        headers={"Authorization": f"Bearer {token_a}"},
+        files={"file": ("indictrans2.pdf", pdf_bytes, "application/pdf")},
+        data={"title": "IndicTrans2 Study Copy", "language": "en-IN"},
+    )
+    assert up_dup.status_code == 201
+    dup_id = up_dup.json()["id"]
+    assert dup_id != paper_id
 
     # User A semantic search finds relevant chunk
     search_a = await client.post(
@@ -201,7 +229,6 @@ async def test_pdf_upload_onnx_faiss_search_and_user_isolation(client):
     )
     assert search_a.status_code == 200
     assert search_a.json()["total_hits"] >= 1
-    assert search_a.json()["hits"][0]["paper_id"] == paper_id
 
     # User A can rebuild FAISS index cleanly from DB
     rebuild = await client.post(
@@ -216,6 +243,11 @@ async def test_pdf_upload_onnx_faiss_search_and_user_isolation(client):
         await client.get(f"/api/papers/{paper_id}", headers={"Authorization": f"Bearer {token_b}"})
     ).status_code == 404
     assert (
+        await client.get(
+            f"/api/papers/{paper_id}/download", headers={"Authorization": f"Bearer {token_b}"}
+        )
+    ).status_code == 404
+    assert (
         await client.delete(f"/api/papers/{paper_id}", headers={"Authorization": f"Bearer {token_b}"})
     ).status_code == 404
     search_b = await client.post(
@@ -226,30 +258,46 @@ async def test_pdf_upload_onnx_faiss_search_and_user_isolation(client):
     assert search_b.status_code == 200
     assert search_b.json()["total_hits"] == 0
 
-    # User A deletes paper cleanly
+    # Deleting first paper leaves the duplicate paper's file intact on disk
     del_a = await client.delete(
         f"/api/papers/{paper_id}", headers={"Authorization": f"Bearer {token_a}"}
     )
     assert del_a.status_code == 204
+    dl_dup = await client.get(
+        f"/api/papers/{dup_id}/download",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert dl_dup.status_code == 200
+    assert dl_dup.content[:5] == b"%PDF-"
+
+    # Clean up duplicate paper
+    assert (
+        await client.delete(f"/api/papers/{dup_id}", headers={"Authorization": f"Bearer {token_a}"})
+    ).status_code == 204
 
 
-def test_storage_forbids_memory_fallback_in_production(monkeypatch):
-    monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.setenv("STORAGE_PROVIDER", "memory")
+def test_local_storage_safety_and_missing_files(monkeypatch, tmp_path):
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
     get_settings.cache_clear()
-    svc = ObjectStorageService()
-    with pytest.raises(Exception) as exc_info:
-        svc._ensure_configured()
-    assert "forbidden in production" in str(exc_info.value)
+    svc = LocalStorageService()
 
-    monkeypatch.setenv("STORAGE_PROVIDER", "r2")
-    monkeypatch.setenv("STORAGE_ENDPOINT", "")
+    # Path traversal is rejected
+    with pytest.raises(HTTPException) as exc_info:
+        svc.resolve_path("../outside.pdf")
+    assert exc_info.value.status_code == 400
+
+    # Missing file raises 404 cleanly
+    with pytest.raises(HTTPException) as missing_exc:
+        svc.get_existing_path("papers/nonexistent.pdf")
+    assert missing_exc.value.status_code == 404
+
+    # Default UPLOAD_DIR resolves to backend/uploads
+    monkeypatch.setenv("UPLOAD_DIR", "")
     get_settings.cache_clear()
-    with pytest.raises(Exception) as exc_info2:
-        svc._ensure_configured()
-    assert "not configured" in str(exc_info2.value)
+    default_dir = get_settings().resolved_upload_dir
+    assert default_dir.name == "uploads"
+    assert default_dir.parent.name == "backend"
 
-    # Restore test env
-    monkeypatch.setenv("ENVIRONMENT", "test")
-    monkeypatch.setenv("STORAGE_PROVIDER", "memory")
+    # Restore test upload dir
+    monkeypatch.setenv("UPLOAD_DIR", str(Path(__file__).resolve().parent.parent / "test_uploads"))
     get_settings.cache_clear()

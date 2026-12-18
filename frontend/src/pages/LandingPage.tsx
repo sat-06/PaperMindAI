@@ -367,7 +367,7 @@ export function LandingPage() {
               <div>
                 <h4 className="text-sm font-semibold text-ink">Strict User Isolation</h4>
                 <p className="text-xs text-ink-secondary mt-1">
-                  Every uploaded paper, FAISS index, conversation, and R2 artifact is
+                  Every uploaded paper, FAISS index, conversation, and generated artifact is
                   strictly scoped to your authenticated account.
                 </p>
               </div>

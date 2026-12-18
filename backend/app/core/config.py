@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -68,14 +69,8 @@ class Settings(BaseSettings):
     # CORS
     FRONTEND_ORIGIN: str = "http://localhost:5173"
 
-    # Object Storage (R2 / S3)
-    STORAGE_PROVIDER: Literal["r2", "s3", "memory"] = "r2"
-    STORAGE_ENDPOINT: str = ""
-    STORAGE_ACCESS_KEY: str = ""
-    STORAGE_SECRET_KEY: str = ""
-    STORAGE_BUCKET: str = ""
-    STORAGE_REGION: str = "auto"
-    PRESIGNED_URL_EXPIRE_SECONDS: int = 900
+    # Local Filesystem Storage
+    UPLOAD_DIR: str = ""
 
     # Embeddings & Vector Search
     USE_ONNX: bool = True
@@ -114,6 +109,22 @@ class Settings(BaseSettings):
     @property
     def max_document_size_bytes(self) -> int:
         return self.MAX_DOCUMENT_SIZE_MB * 1024 * 1024
+
+    @property
+    def resolved_upload_dir(self) -> Path:
+        """Resolve UPLOAD_DIR to an absolute path, defaulting to backend/uploads/."""
+        backend_dir = Path(__file__).resolve().parents[2]
+        raw = self.UPLOAD_DIR.strip()
+        if not raw:
+            return (backend_dir / "uploads").resolve()
+        candidate = Path(raw)
+        if candidate.is_absolute():
+            return candidate.resolve()
+        # Handle "backend/uploads" cleanly when running from either repo root or backend/
+        if raw.replace("\\", "/").startswith("backend/"):
+            repo_root = backend_dir.parent
+            return (repo_root / candidate).resolve()
+        return (backend_dir / candidate).resolve()
 
 
 @lru_cache
