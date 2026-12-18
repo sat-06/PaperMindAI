@@ -16,6 +16,8 @@ env/
 .env.*.local
 *.pem
 *.key
+.env.*
+!.env.example
 
 # Databases & Local Temp Artifacts
 *.db
