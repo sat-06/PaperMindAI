@@ -24,7 +24,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
 os.environ.setdefault("ENVIRONMENT", "test")
-os.environ.setdefault("STORAGE_PROVIDER", "memory")
+os.environ.setdefault("UPLOAD_DIR", str(BACKEND_DIR / "bench_uploads"))
 os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{BACKEND_DIR / 'bench_tmp.db'}")
 os.environ.setdefault("EMBEDDING_MODEL_DIR", str(BACKEND_DIR / "models" / "all-MiniLM-L6-v2-onnx"))
 

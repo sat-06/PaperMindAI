@@ -237,13 +237,8 @@ class ReportService:
 
         report_id = str(uuid.uuid4())
         ext = "docx" if file_format == "docx" else "pdf"
-        mime = (
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            if ext == "docx"
-            else "application/pdf"
-        )
-        storage_key = f"users/{user.id}/reports/{report_id}.{ext}"
-        await storage_service.upload_bytes(storage_key, content_bytes, mime)
+        storage_key = f"reports/{user.id}/{report_id}.{ext}"
+        await storage_service.save_bytes(storage_key, content_bytes)
 
         record = GeneratedReport(
             id=report_id,
@@ -292,7 +287,7 @@ class ReportService:
         key = rep.storage_key
         await db.delete(rep)
         await db.commit()
-        await storage_service.delete_object(key)
+        await storage_service.delete_file(key)
 
 
 report_service = ReportService()

@@ -132,8 +132,8 @@ class AudioService:
 
         combined_wav = _concat_wav_segments(wav_chunks)
         audio_id = str(uuid.uuid4())
-        storage_key = f"users/{user.id}/audio/{audio_id}.wav"
-        await storage_service.upload_bytes(storage_key, combined_wav, "audio/wav")
+        storage_key = f"audio/{user.id}/{audio_id}.wav"
+        await storage_service.save_bytes(storage_key, combined_wav)
 
         record = AudioFile(
             id=audio_id,
@@ -182,7 +182,7 @@ class AudioService:
         key = audio.storage_key
         await db.delete(audio)
         await db.commit()
-        await storage_service.delete_object(key)
+        await storage_service.delete_file(key)
 
 
 audio_service = AudioService()

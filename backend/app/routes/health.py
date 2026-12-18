@@ -35,7 +35,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         environment=settings.ENVIRONMENT,
         database_connected=db_ok,
         embedding_provider=settings.EMBEDDING_PROVIDER,
-        storage_provider=settings.STORAGE_PROVIDER,
+        storage_provider="local",
         timestamp=datetime.now(UTC).isoformat(),
     )
 

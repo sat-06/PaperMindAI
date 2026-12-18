@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,8 +11,9 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
+TEST_UPLOAD_DIR = BACKEND_DIR / "test_uploads"
 os.environ["ENVIRONMENT"] = "test"
-os.environ["STORAGE_PROVIDER"] = "memory"
+os.environ["UPLOAD_DIR"] = str(TEST_UPLOAD_DIR)
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{BACKEND_DIR / 'test_suite.db'}"
 os.environ["JWT_SECRET"] = "test-secret-key-at-least-32-bytes-long-12345"
 os.environ["EMBEDDING_MODEL_DIR"] = str(BACKEND_DIR / "models" / "all-MiniLM-L6-v2-onnx")
@@ -33,6 +35,8 @@ async def test_engine():
     db_file = BACKEND_DIR / "test_suite.db"
     if db_file.exists():
         db_file.unlink()
+    if TEST_UPLOAD_DIR.exists():
+        shutil.rmtree(TEST_UPLOAD_DIR, ignore_errors=True)
 
     engine = create_async_engine(
         f"sqlite+aiosqlite:///{db_file}",
@@ -44,6 +48,8 @@ async def test_engine():
     await engine.dispose()
     if db_file.exists():
         db_file.unlink()
+    if TEST_UPLOAD_DIR.exists():
+        shutil.rmtree(TEST_UPLOAD_DIR, ignore_errors=True)
 
 
 @pytest_asyncio.fixture

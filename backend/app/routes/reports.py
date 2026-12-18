@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -54,14 +55,17 @@ async def download_report(
     db: AsyncSession = Depends(get_db),
 ):
     report = await report_service.get_report(db, current_user.id, report_id)
-    data, mime = await storage_service.download_bytes(report.storage_key)
+    file_path = storage_service.get_existing_path(report.storage_key)
     ext = report.file_format
-    return Response(
-        content=data,
+    mime = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if ext == "docx"
+        else "application/pdf"
+    )
+    return FileResponse(
+        path=file_path,
         media_type=mime,
-        headers={
-            "Content-Disposition": f'attachment; filename="IndicResearchMind_{report.report_type}_{report.id[:8]}.{ext}"'
-        },
+        filename=f"IndicResearchMind_{report.report_type}_{report.id[:8]}.{ext}",
     )
 
 
