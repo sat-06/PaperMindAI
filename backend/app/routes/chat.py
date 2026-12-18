@@ -49,16 +49,35 @@ async def create_conversation(
     return ConversationResponse.model_validate(conv)
 
 
-@router.get("/conversations/{conversation_id}", response_model=ConversationDetailResponse)
+@router.get(
+    "/conversations/{conversation_id}",
+    response_model=ConversationDetailResponse,
+)
 async def get_conversation(
     conversation_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await rag_service.get_conversation(db, current_user.id, conversation_id)
-    msgs = await rag_service.get_messages(db, current_user.id, conversation_id)
-    detail = ConversationDetailResponse.model_validate(conv)
-    detail.messages = [MessageResponse.model_validate(m) for m in msgs]
+    conv = await rag_service.get_conversation(
+        db, current_user.id, conversation_id
+    )
+
+    msgs = await rag_service.get_messages(
+        db, current_user.id, conversation_id
+    )
+
+    detail = ConversationDetailResponse(
+        id=conv.id,
+        title=conv.title,
+        paper_ids=conv.paper_ids,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+        messages=[
+            MessageResponse.model_validate(message)
+            for message in msgs
+        ],
+    )
+
     return detail
 
 
@@ -81,17 +100,24 @@ async def send_message(
         paper_ids=payload.paper_ids,
         top_k=payload.top_k,
     )
+
     return [
         MessageResponse.model_validate(user_msg),
         MessageResponse.model_validate(assistant_msg),
     ]
 
 
-@router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
 async def delete_conversation(
     conversation_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await rag_service.delete_conversation(db, current_user.id, conversation_id)
+    await rag_service.delete_conversation(
+        db, current_user.id, conversation_id
+    )
+
     return Response(status_code=status.HTTP_204_NO_CONTENT)

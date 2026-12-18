@@ -9,33 +9,21 @@ from pathlib import Path
 from fastapi import HTTPException, status
 
 SUPPORTED_TRANSLATION_LANGUAGES: dict[str, str] = {
-    "en-IN": "English (India)",
     "hi-IN": "Hindi",
     "bn-IN": "Bengali",
+    "mr-IN": "Marathi",
     "gu-IN": "Gujarati",
     "kn-IN": "Kannada",
     "ml-IN": "Malayalam",
-    "mr-IN": "Marathi",
     "od-IN": "Odia",
     "pa-IN": "Punjabi",
     "ta-IN": "Tamil",
     "te-IN": "Telugu",
-    "as-IN": "Assamese",
-    "brx-IN": "Bodo",
-    "doi-IN": "Dogri",
-    "kok-IN": "Konkani",
-    "ks-IN": "Kashmiri",
-    "mai-IN": "Maithili",
-    "mni-IN": "Manipuri",
-    "ne-IN": "Nepali",
-    "sa-IN": "Sanskrit",
-    "sat-IN": "Santali",
-    "sd-IN": "Sindhi",
-    "ur-IN": "Urdu",
 }
 
+
 SUPPORTED_TTS_LANGUAGES: dict[str, dict[str, object]] = {
-    "en-IN": {"name": "English (India)", "default_speaker": "shubh_en_narration"},
+    "en-IN": {"name": "English (India)", "default_speaker": "shubh"},
     "hi-IN": {"name": "Hindi", "default_speaker": "simran_hi_narration"},
     "bn-IN": {"name": "Bengali", "default_speaker": "roopa_bn_conversational"},
     "gu-IN": {"name": "Gujarati", "default_speaker": "pooja_gu_conversational"},
