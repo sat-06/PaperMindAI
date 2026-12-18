@@ -12,29 +12,40 @@ export function TranslationPage() {
   const { showToast } = useToast();
   const [languages, setLanguages] = useState<LanguageOption[]>([]);
   const [summaries, setSummaries] = useState<Summary[]>([]);
-  const [sourceLang, setSourceLang] = useState("en-IN");
+  const [sourceLang, setSourceLang] = useState("auto");
   const [targetLang, setTargetLang] = useState("hi-IN");
-  const [mode, setMode] = useState<"formal" | "modern-colloquial" | "classic-colloquial" | "code-mixed">("formal");
+  const [mode, setMode] = useState<
+    "formal" | "modern-colloquial" | "classic-colloquial" | "code-mixed"
+  >("formal");
   const [sourceText, setSourceText] = useState("");
   const [translatedText, setTranslatedText] = useState("");
   const [translating, setTranslating] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    Promise.all([mediaApi.getTranslationLanguages(), analysisApi.listSummaries()])
+    Promise.all([
+      mediaApi.getTranslationLanguages(),
+      analysisApi.listSummaries(),
+    ])
       .then(([langs, sums]) => {
         setLanguages(langs);
         setSummaries(sums);
       })
       .catch((err) =>
-        showToast(err instanceof Error ? err.message : "Failed to load languages.", "error")
+        showToast(
+          err instanceof Error ? err.message : "Failed to load languages.",
+          "error"
+        )
       );
   }, [showToast]);
 
   async function handleTranslate(e: React.FormEvent) {
     e.preventDefault();
+
     if (!sourceText.trim()) return;
+
     setTranslating(true);
+
     try {
       const res = await mediaApi.translate({
         text: sourceText.trim(),
@@ -42,10 +53,14 @@ export function TranslationPage() {
         target_language_code: targetLang,
         mode,
       });
+
       setTranslatedText(res.translated_text);
       showToast("Translation complete.", "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Translation failed.", "error");
+      showToast(
+        err instanceof Error ? err.message : "Translation failed.",
+        "error"
+      );
     } finally {
       setTranslating(false);
     }
@@ -58,7 +73,8 @@ export function TranslationPage() {
           Indic Language Translation
         </h1>
         <p className="text-sm text-ink-secondary mt-1">
-          Translate research abstracts, summaries, and technical notes across Sarvam AI’s supported Indic languages.
+          Translate research abstracts, summaries, and technical notes across
+          Sarvam AI's supported Indic languages.
         </p>
       </div>
 
@@ -68,6 +84,7 @@ export function TranslationPage() {
             <span className="text-xs font-medium text-ink-secondary shrink-0">
               Load from saved summary:
             </span>
+
             <select
               defaultValue=""
               onChange={(e) => {
@@ -79,6 +96,7 @@ export function TranslationPage() {
               <option value="" disabled>
                 Choose a paper summary to load...
               </option>
+
               {summaries.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.paper_title} ({s.detail_level})
@@ -96,12 +114,14 @@ export function TranslationPage() {
               <label className="block text-xs font-medium text-ink-secondary mb-1.5">
                 Source Language
               </label>
+
               <select
                 value={sourceLang}
                 onChange={(e) => setSourceLang(e.target.value)}
                 className="w-full h-10 px-3 text-sm bg-white border border-zinc-200 rounded-lg"
               >
                 <option value="auto">Auto Detect</option>
+
                 {languages.map((l) => (
                   <option key={l.code} value={l.code}>
                     {l.name} ({l.code})
@@ -114,6 +134,7 @@ export function TranslationPage() {
               <label className="block text-xs font-medium text-ink-secondary mb-1.5">
                 Target Indic Language
               </label>
+
               <select
                 value={targetLang}
                 onChange={(e) => setTargetLang(e.target.value)}
@@ -131,6 +152,7 @@ export function TranslationPage() {
               <label className="block text-xs font-medium text-ink-secondary mb-1.5">
                 Register / Mode
               </label>
+
               <select
                 value={mode}
                 onChange={(e) =>
@@ -167,6 +189,7 @@ export function TranslationPage() {
                 <label className="block text-xs font-medium text-ink-secondary">
                   Translated Output
                 </label>
+
                 {translatedText && (
                   <button
                     type="button"
@@ -177,11 +200,16 @@ export function TranslationPage() {
                     }}
                     className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline"
                   >
-                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
                     {copied ? "Copied" : "Copy"}
                   </button>
                 )}
               </div>
+
               <div className="w-full h-[212px] p-3 text-sm bg-canvas border border-zinc-200 rounded-lg overflow-y-auto whitespace-pre-wrap text-ink">
                 {translatedText || (
                   <span className="text-zinc-400">
