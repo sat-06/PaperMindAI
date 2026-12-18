@@ -71,6 +71,7 @@ class SarvamServiceClient:
                 detail=f"Sarvam AI chat request failed: {exc}",
             ) from exc
 
+
     async def chat_json(
         self,
         messages: list[dict[str, str]],
@@ -78,12 +79,35 @@ class SarvamServiceClient:
         max_tokens: int = 2200,
     ) -> dict[str, Any]:
         """Request structured JSON output from Sarvam chat completions."""
-        raw = await self.chat_completion(
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        return self.parse_json_response(raw)
+        settings = get_settings()
+        client = self.get_async_client()
+
+        try:
+            response = await client.chat.completions(
+                model=settings.SARVAM_CHAT_MODEL,
+                messages=messages,  # type: ignore[arg-type]
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_format={"type": "json_object"},
+                request_options={"max_retries": 2},
+            )
+
+            raw = response.choices[0].message.content or ""
+
+            if not raw.strip():
+                raise ValueError("Sarvam returned an empty JSON response.")
+
+            return self.parse_json_response(raw)
+
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("Sarvam structured response error")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Sarvam AI failed to generate a valid structured response.",
+            ) from exc
+
 
     @staticmethod
     def parse_json_response(raw_text: str) -> dict[str, Any]:
