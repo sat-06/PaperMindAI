@@ -1,0 +1,1 @@
+"""IndicResearchMind backend application package."""
