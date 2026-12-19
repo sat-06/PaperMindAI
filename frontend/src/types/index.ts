@@ -32,7 +32,7 @@ export interface Paper {
   chunk_count: number;
   extraction_method: string;
   is_scanned: boolean;
-  status: "pending" | "processing" | "completed" | "failed";
+  status: "pending" | "queued" | "processing" | "completed" | "failed";
   error_message: string | null;
   created_at: string;
   updated_at: string;
@@ -65,6 +65,17 @@ export interface PaperDetail extends Paper {
   chunks_preview: PaperChunk[];
   latest_job: ProcessingJob | null;
   download_url: string | null;
+}
+
+export interface PaperStatusResponse {
+  paper_id: string;
+  status: Paper["status"];
+  error_message: string | null;
+  page_count: number;
+  chunk_count: number;
+  extraction_method: string;
+  is_scanned: boolean;
+  latest_job: ProcessingJob | null;
 }
 
 export interface CitationItem {

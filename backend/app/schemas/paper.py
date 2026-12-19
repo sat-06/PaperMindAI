@@ -70,3 +70,14 @@ class PaperDetailResponse(PaperResponse):
     chunks_preview: list[PaperChunkResponse] = Field(default_factory=list)
     latest_job: ProcessingJobResponse | None = None
     download_url: str | None = None
+
+
+class PaperStatusResponse(BaseModel):
+    paper_id: str
+    status: str
+    error_message: str | None = None
+    page_count: int
+    chunk_count: int
+    extraction_method: str
+    is_scanned: bool
+    latest_job: ProcessingJobResponse | None = None

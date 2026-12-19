@@ -74,47 +74,57 @@ class PdfService:
         memory_monitor.check_memory_budget("pdf_extraction")
 
         with memory_monitor.track("pdf"):
+            reader: PdfReader | None = None
             try:
-                reader = PdfReader(str(pdf_path))
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unable to parse PDF file: {exc}",
-                ) from exc
+                with open(pdf_path, "rb") as fh:
+                    try:
+                        reader = PdfReader(fh)
+                    except Exception as exc:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"Unable to parse PDF file: {exc}",
+                        ) from exc
 
-            page_count = len(reader.pages)
-            if page_count == 0:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="PDF contains zero pages.",
-                )
-            if page_count > settings.MAX_PDF_PAGES:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"PDF has {page_count} pages, exceeding the memory-safe limit of "
-                        f"{settings.MAX_PDF_PAGES} pages."
-                    ),
-                )
+                    page_count = len(reader.pages)
+                    if page_count == 0:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="PDF contains zero pages.",
+                        )
+                    if page_count > settings.MAX_PDF_PAGES:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=(
+                                f"PDF has {page_count} pages, exceeding the memory-safe limit of "
+                                f"{settings.MAX_PDF_PAGES} pages."
+                            ),
+                        )
 
-            metadata = reader.metadata
-            title_hint = str(metadata.title).strip() if metadata and metadata.title else None
-            authors_hint = str(metadata.author).strip() if metadata and metadata.author else None
+                    metadata = reader.metadata
+                    title_hint = (
+                        str(metadata.title).strip() if metadata and metadata.title else None
+                    )
+                    authors_hint = (
+                        str(metadata.author).strip() if metadata and metadata.author else None
+                    )
 
-            pages: list[tuple[int, str]] = []
-            non_empty_chars = 0
+                    pages: list[tuple[int, str]] = []
+                    non_empty_chars = 0
 
-            for idx in range(page_count):
-                page = reader.pages[idx]
-                raw = page.extract_text() or ""
-                cleaned = clean_extracted_text(raw)
-                non_empty_chars += len(cleaned)
-                pages.append((idx + 1, cleaned))
-                if (idx + 1) % 20 == 0:
-                    gc.collect()
-
-            del reader
-            gc.collect()
+                    for idx in range(page_count):
+                        page = reader.pages[idx]
+                        raw = page.extract_text() or ""
+                        del page
+                        cleaned = clean_extracted_text(raw)
+                        del raw
+                        non_empty_chars += len(cleaned)
+                        pages.append((idx + 1, cleaned))
+                        if (idx + 1) % 10 == 0:
+                            gc.collect()
+            finally:
+                if reader is not None:
+                    del reader
+                gc.collect()
 
             # Heuristic: fewer than 40 chars per page on average indicates scanned PDF
             avg_chars_per_page = non_empty_chars / max(1, page_count)

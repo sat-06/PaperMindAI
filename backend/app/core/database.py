@@ -1,9 +1,13 @@
-"""Async SQLAlchemy engine and session management."""
+"""Async SQLAlchemy engine, session management, and startup migration runner."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -20,17 +24,31 @@ class Base(DeclarativeBase):
     """Base declarative class for all ORM models."""
 
 
+def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
+    """Enable WAL mode, busy timeout, and foreign keys for concurrent SQLite access."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA busy_timeout=10000")
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
 def build_engine(database_url: str | None = None) -> AsyncEngine:
     """Create an async SQLAlchemy engine tuned for low memory usage."""
     settings = get_settings()
     url = database_url or settings.async_database_url
     if url.startswith("sqlite"):
-        return create_async_engine(
+        sqlite_engine = create_async_engine(
             url,
             echo=settings.DEBUG,
             poolclass=NullPool,
-            connect_args={"check_same_thread": False},
+            connect_args={"check_same_thread": False, "timeout": 15},
         )
+        event.listen(sqlite_engine.sync_engine, "connect", _configure_sqlite_connection)
+        return sqlite_engine
     return create_async_engine(
         url,
         echo=settings.DEBUG,
@@ -48,6 +66,16 @@ AsyncSessionLocal = async_sessionmaker(
     expire_on_commit=False,
     autoflush=False,
 )
+
+
+def run_migrations() -> None:
+    """Run Alembic migrations to head idempotently without overwriting existing data."""
+    backend_dir = Path(__file__).resolve().parents[2]
+    alembic_ini = backend_dir / "alembic.ini"
+    alembic_dir = backend_dir / "alembic"
+    cfg = Config(str(alembic_ini))
+    cfg.set_main_option("script_location", str(alembic_dir))
+    command.upgrade(cfg, "head")
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

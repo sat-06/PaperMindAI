@@ -75,6 +75,11 @@ class VectorService:
                 if vecs:
                     matrix = np.vstack(vecs).astype(np.float32)
                     index.add(matrix)
+                    del matrix
+                del vecs
+
+            del rows
+            gc.collect()
 
             return UserVectorCacheEntry(
                 index=index,

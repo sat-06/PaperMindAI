@@ -42,7 +42,7 @@ class EmbeddingService:
                 return
 
             settings = get_settings()
-            model_dir = Path(settings.EMBEDDING_MODEL_DIR)
+            model_dir = settings.resolved_embedding_model_dir
             model_path = model_dir / "model_quantized.onnx"
             if not model_path.exists():
                 fallback_path = model_dir / "model.onnx"
@@ -114,8 +114,9 @@ class EmbeddingService:
         pooled = summed / counts
 
         norms = np.linalg.norm(pooled, axis=1, keepdims=True)
-        normalized = pooled / np.clip(norms, a_min=1e-12, a_max=None)
-        return normalized.astype(np.float32)
+        normalized = (pooled / np.clip(norms, a_min=1e-12, a_max=None)).astype(np.float32)
+        del encodings, input_ids, attention_mask, feeds, token_embeddings, mask_expanded, summed, counts, pooled, norms
+        return normalized
 
     def embed_texts_sync(self, texts: list[str]) -> np.ndarray:
         """Synchronously encode texts in bounded batches into L2-normalized float32 vectors."""
@@ -125,7 +126,7 @@ class EmbeddingService:
 
         memory_monitor.check_memory_budget("embedding_inference")
         batch_size = settings.EMBEDDING_BATCH_SIZE
-        batches: list[np.ndarray] = []
+        result = np.empty((len(texts), settings.EMBEDDING_DIM), dtype=np.float32)
 
         with memory_monitor.track("embedding"):
             for i in range(0, len(texts), batch_size):
@@ -135,9 +136,9 @@ class EmbeddingService:
                     raise RuntimeError(
                         f"Unexpected embedding dimension {vec.shape[1]} != {settings.EMBEDDING_DIM}"
                     )
-                batches.append(vec)
+                result[i : i + len(batch)] = vec
+                del vec
 
-        result = np.vstack(batches).astype(np.float32)
         if len(texts) > batch_size:
             gc.collect()
         return result

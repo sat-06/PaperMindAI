@@ -25,16 +25,19 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
-from app.core.database import Base, get_db
+from app.core.database import Base, engine as app_engine, get_db
 from app.main import app
+from app.services.paper_service import paper_service
 
 
 @pytest_asyncio.fixture(scope="session")
 async def test_engine():
     get_settings.cache_clear()
     db_file = BACKEND_DIR / "test_suite.db"
-    if db_file.exists():
-        db_file.unlink()
+    for suffix in ("", "-wal", "-shm"):
+        p = Path(f"{db_file}{suffix}")
+        if p.exists():
+            p.unlink()
     if TEST_UPLOAD_DIR.exists():
         shutil.rmtree(TEST_UPLOAD_DIR, ignore_errors=True)
 
@@ -45,9 +48,13 @@ async def test_engine():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield engine
+    await paper_service.wait_for_background_tasks(timeout=10.0)
     await engine.dispose()
-    if db_file.exists():
-        db_file.unlink()
+    await app_engine.dispose()
+    for suffix in ("", "-wal", "-shm"):
+        p = Path(f"{db_file}{suffix}")
+        if p.exists():
+            p.unlink()
     if TEST_UPLOAD_DIR.exists():
         shutil.rmtree(TEST_UPLOAD_DIR, ignore_errors=True)
 

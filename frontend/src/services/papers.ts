@@ -1,5 +1,5 @@
 import { apiDownloadBlob, apiRequest } from "./api";
-import type { Paper, PaperDetail } from "../types";
+import type { Paper, PaperDetail, PaperStatusResponse } from "../types";
 
 export const papersApi = {
   list: (params?: {
@@ -21,9 +21,13 @@ export const papersApi = {
     apiRequest<PaperDetail>("/api/papers/upload", {
       method: "POST",
       body: formData,
+      timeoutMs: 90_000,
     }),
 
   get: (paperId: string) => apiRequest<PaperDetail>(`/api/papers/${paperId}`),
+
+  getStatus: (paperId: string) =>
+    apiRequest<PaperStatusResponse>(`/api/papers/${paperId}/status`),
 
   update: (
     paperId: string,
