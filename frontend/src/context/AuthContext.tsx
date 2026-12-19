@@ -1,133 +1,224 @@
-import React, { createContext, useCallback, useEffect, useState } from "react";
-import { authApi } from "../services/auth";
+import React, { createContext, useCallback, useEffect, useRef, useState } from "react";
+import { authApi, ensureVisitorSession } from "../services/auth";
 import {
-  ApiError,
   type BackendStatusState,
-  getAuthToken,
   getBackendStatus,
+  getVisitorId,
+  probeBackendReadiness,
+  resetBackendHealthCache,
+  resetVisitorIdentity,
   setAuthToken,
   subscribeBackendStatus,
 } from "../services/api";
+import { papersApi } from "../services/papers";
 import type { User } from "../types";
+
+export type AppMode = "demo" | "live";
+export type BackendAvailability =
+  | "checking"
+  | "waking"
+  | "slow"
+  | "online"
+  | "unavailable";
 
 interface AuthContextValue {
   user: User | null;
+  visitorId: string;
   loading: boolean;
-  connectionError: string | null;
+  appMode: AppMode;
+  setAppMode: (mode: AppMode) => void;
+  backendAvailability: BackendAvailability;
   backendStatus: BackendStatusState;
-  login: (email: string, password: string) => Promise<void>;
-  register: (payload: {
-    email: string;
-    full_name: string;
-    password: string;
-    institution?: string;
-    research_focus?: string;
-    preferred_language?: string;
-  }) => Promise<void>;
+  hasLiveHistory: boolean;
+  checkBackendHealth: (wake?: boolean) => Promise<boolean>;
+  ensureLiveWorkspace: () => Promise<boolean>;
+  resetVisitorWorkspace: () => void;
+  updateUser: (user: User) => void;
+  // Kept for compatibility with any caller references
   logout: () => void;
   refreshUser: () => Promise<void>;
-  updateUser: (user: User) => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [visitorId, setVisitorId] = useState<string>(() => getVisitorId());
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [appMode, setAppModeState] = useState<AppMode>("demo");
+  const [hasLiveHistory, setHasLiveHistory] = useState(false);
+  const [backendAvailability, setBackendAvailability] =
+    useState<BackendAvailability>("checking");
   const [backendStatus, setBackendStatus] = useState<BackendStatusState>(() =>
     getBackendStatus()
   );
+  const userChosenModeRef = useRef<boolean>(false);
 
   useEffect(() => {
-    return subscribeBackendStatus(setBackendStatus);
+    return subscribeBackendStatus((status) => {
+      setBackendStatus(status);
+      if (status.phase === "waking") {
+        setBackendAvailability("waking");
+      } else if (status.phase === "slow") {
+        setBackendAvailability("slow");
+      } else if (status.phase === "ready") {
+        setBackendAvailability("online");
+      } else if (status.phase === "error") {
+        setBackendAvailability("unavailable");
+      }
+    });
   }, []);
 
-  const logout = useCallback(() => {
-    setAuthToken(null);
-    setUser(null);
-    setConnectionError(null);
+  const syncVisitorSessionAndHistory = useCallback(async (): Promise<boolean> => {
+    try {
+      const visitorUser = await ensureVisitorSession();
+      setUser(visitorUser);
+      setBackendAvailability("online");
+
+      // Check if this returning visitor already has real papers in their workspace
+      const papers = await papersApi.list();
+      const hasRecords = papers.length > 0;
+      setHasLiveHistory(hasRecords);
+      if (hasRecords && !userChosenModeRef.current) {
+        setAppModeState("live");
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }, []);
+
+  const checkBackendHealth = useCallback(
+    async (wake = false): Promise<boolean> => {
+      if (wake) {
+        resetBackendHealthCache();
+        setBackendAvailability("waking");
+        try {
+          const ok = await syncVisitorSessionAndHistory();
+          if (!ok) {
+            setBackendAvailability("unavailable");
+          }
+          return ok;
+        } catch {
+          setBackendAvailability("unavailable");
+          return false;
+        }
+      }
+
+      setBackendAvailability("checking");
+      const ready = await probeBackendReadiness();
+      if (!ready) {
+        setBackendAvailability("unavailable");
+        return false;
+      }
+      return syncVisitorSessionAndHistory();
+    },
+    [syncVisitorSessionAndHistory]
+  );
+
+  // Non-blocking initial readiness check so the dashboard always loads immediately in Demo Mode
+  useEffect(() => {
+    let active = true;
+    probeBackendReadiness(5_000)
+      .then(async (ready) => {
+        if (!active) return;
+        if (!ready) {
+          setBackendAvailability("unavailable");
+          return;
+        }
+        await syncVisitorSessionAndHistory();
+      })
+      .catch(() => {
+        if (active) setBackendAvailability("unavailable");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [syncVisitorSessionAndHistory]);
+
+  // Periodically check backend availability while offline so users can switch to Live Mode without reloading
+  useEffect(() => {
+    if (backendAvailability !== "unavailable") return;
+    const timer = window.setInterval(() => {
+      probeBackendReadiness(5_000)
+        .then((ready) => {
+          if (ready) {
+            syncVisitorSessionAndHistory();
+          }
+        })
+        .catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [backendAvailability, syncVisitorSessionAndHistory]);
+
+  // If a JWT expires, silently refresh the anonymous visitor session on next auth:unauthorized
+  useEffect(() => {
+    const handler = () => {
+      setAuthToken(null);
+      ensureVisitorSession({ forceRefresh: true })
+        .then((u) => setUser(u))
+        .catch(() => {});
+    };
+    window.addEventListener("auth:unauthorized", handler);
+    return () => window.removeEventListener("auth:unauthorized", handler);
+  }, []);
+
+  const setAppMode = useCallback((mode: AppMode) => {
+    userChosenModeRef.current = true;
+    setAppModeState(mode);
+  }, []);
+
+  const ensureLiveWorkspace = useCallback(async (): Promise<boolean> => {
+    userChosenModeRef.current = true;
+    const ok = await checkBackendHealth(true);
+    if (ok) {
+      setAppModeState("live");
+    }
+    return ok;
+  }, [checkBackendHealth]);
+
+  const resetVisitorWorkspace = useCallback(() => {
+    const next = resetVisitorIdentity();
+    setVisitorId(next.visitorId);
+    setUser(null);
+    setHasLiveHistory(false);
+    userChosenModeRef.current = false;
+    setAppModeState("demo");
+    if (backendAvailability === "online") {
+      syncVisitorSessionAndHistory();
+    }
+  }, [backendAvailability, syncVisitorSessionAndHistory]);
 
   const refreshUser = useCallback(async () => {
-    const token = getAuthToken();
-    if (!token) {
-      setUser(null);
-      setConnectionError(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setConnectionError(null);
     try {
       const me = await authApi.me();
       setUser(me);
-      setConnectionError(null);
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setAuthToken(null);
-        setUser(null);
-        setConnectionError(null);
-      } else {
-        // Keep token on transient/cold-start errors so user can retry without re-authenticating
-        setUser(null);
-        setConnectionError(
-          err instanceof Error
-            ? err.message
-            : "Unable to reach the backend service. Please retry."
-        );
-      }
-    } finally {
-      setLoading(false);
+    } catch {
+      // Non-fatal in public workspace
     }
   }, []);
 
-  useEffect(() => {
-    refreshUser();
-  }, [refreshUser]);
-
-  useEffect(() => {
-    const handler = () => logout();
-    window.addEventListener("auth:unauthorized", handler);
-    return () => window.removeEventListener("auth:unauthorized", handler);
-  }, [logout]);
-
-  const login = useCallback(async (email: string, password: string) => {
-    setConnectionError(null);
-    const res = await authApi.login({ email, password });
-    setAuthToken(res.access_token);
-    setUser(res.user);
-  }, []);
-
-  const register = useCallback(
-    async (payload: {
-      email: string;
-      full_name: string;
-      password: string;
-      institution?: string;
-      research_focus?: string;
-      preferred_language?: string;
-    }) => {
-      setConnectionError(null);
-      const res = await authApi.register(payload);
-      setAuthToken(res.access_token);
-      setUser(res.user);
-    },
-    []
-  );
+  const logout = useCallback(() => {
+    resetVisitorWorkspace();
+  }, [resetVisitorWorkspace]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        loading,
-        connectionError,
+        visitorId,
+        loading: false,
+        appMode,
+        setAppMode,
+        backendAvailability,
         backendStatus,
-        login,
-        register,
+        hasLiveHistory,
+        checkBackendHealth,
+        ensureLiveWorkspace,
+        resetVisitorWorkspace,
+        updateUser: setUser,
         logout,
         refreshUser,
-        updateUser: setUser,
       }}
     >
       {children}

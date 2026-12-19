@@ -4,13 +4,16 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_PAPERS, searchDemoChunks } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
 import { analysisApi } from "../services/analysis";
+import { ensureVisitorSession } from "../services/auth";
 import { papersApi } from "../services/papers";
 import type { Paper, SearchHit } from "../types";
 
 export function SearchPage() {
   const { showToast } = useToast();
+  const { appMode, backendAvailability } = useAuth();
   const [papers, setPapers] = useState<Paper[]>([]);
   const [selectedPaperIds, setSelectedPaperIds] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -19,20 +22,43 @@ export function SearchPage() {
   const [searching, setSearching] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    papersApi
-      .list({ status: "completed" })
-      .then(setPapers)
+    if (isDemoMode) {
+      setPapers(DEMO_PAPERS);
+      setHits(searchDemoChunks("tokenization OCR Indic"));
+      setSearched(true);
+      return;
+    }
+    if (backendAvailability !== "online") return;
+    ensureVisitorSession()
+      .then(() => papersApi.list({ status: "completed" }))
+      .then((list) => {
+        setPapers(list);
+        setHits([]);
+        setSearched(false);
+      })
       .catch((err) =>
         showToast(err instanceof Error ? err.message : "Failed to load papers.", "error")
       );
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     if (!query.trim()) return;
+    if (isDemoMode) {
+      setHits(searchDemoChunks(query.trim(), selectedPaperIds));
+      setSearched(true);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Semantic ONNX search is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     setSearching(true);
     try {
+      await ensureVisitorSession();
       const res = await analysisApi.semanticSearch({
         query: query.trim(),
         paper_ids: selectedPaperIds.length > 0 ? selectedPaperIds : undefined,
@@ -49,8 +75,17 @@ export function SearchPage() {
   }
 
   async function handleRebuild() {
+    if (isDemoMode) {
+      showToast("FAISS index rebuild is available in Live AI Mode.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Backend is temporarily unavailable.", "error");
+      return;
+    }
     setRebuilding(true);
     try {
+      await ensureVisitorSession();
       const res = await analysisApi.rebuildIndex();
       showToast(`Rebuilt FAISS index (${res.indexed_chunks} vectors).`, "success");
     } catch (err) {
@@ -64,9 +99,14 @@ export function SearchPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-            Semantic Search
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+              Semantic Search
+            </h1>
+            <Badge tone={isDemoMode ? "brand" : "success"}>
+              {isDemoMode ? "Sample Corpus Search" : "Live ONNX + FAISS"}
+            </Badge>
+          </div>
           <p className="text-sm text-ink-secondary mt-1">
             Query across your paper chunks in natural language using 384-d quantized ONNX embeddings and FAISS CPU.
           </p>

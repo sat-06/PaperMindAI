@@ -5,8 +5,10 @@ import { Button } from "../components/ui/Button";
 import { Card, CardHeader } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/Skeleton";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_PAPERS, DEMO_SUMMARIES } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
 import { analysisApi } from "../services/analysis";
+import { ensureVisitorSession } from "../services/auth";
 import { papersApi } from "../services/papers";
 import { reportsApi } from "../services/reports";
 import type { Paper, Summary } from "../types";
@@ -14,39 +16,62 @@ import { formatDate } from "../utils/format";
 
 export function SummarizationPage() {
   const { showToast } = useToast();
+  const { appMode, backendAvailability } = useAuth();
   const [papers, setPapers] = useState<Paper[]>([]);
   const [summaries, setSummaries] = useState<Summary[]>([]);
   const [selectedPaperId, setSelectedPaperId] = useState("");
   const [detailLevel, setDetailLevel] = useState<"concise" | "detailed">("detailed");
   const [activeSummary, setActiveSummary] = useState<Summary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [exporting, setExporting] = useState(false);
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    Promise.all([
-      papersApi.list({ status: "completed" }),
-      analysisApi.listSummaries(),
-    ])
+    if (isDemoMode) {
+      setPapers(DEMO_PAPERS);
+      setSummaries(DEMO_SUMMARIES);
+      setSelectedPaperId(DEMO_PAPERS[0].id);
+      setActiveSummary(DEMO_SUMMARIES[0]);
+      setLoading(false);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    ensureVisitorSession()
+      .then(() => Promise.all([papersApi.list({ status: "completed" }), analysisApi.listSummaries()]))
       .then(([pList, sList]) => {
         setPapers(pList);
         setSummaries(sList);
-        if (pList.length > 0) setSelectedPaperId(pList[0].id);
-        if (sList.length > 0) setActiveSummary(sList[0]);
+        setSelectedPaperId(pList[0]?.id || "");
+        setActiveSummary(sList[0] || null);
       })
       .catch((err) =>
         showToast(err instanceof Error ? err.message : "Failed to load summaries.", "error")
       )
       .finally(() => setLoading(false));
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   async function handleGenerate() {
+    if (isDemoMode) {
+      showToast("Demo Mode shows sample summaries. Upload a PDF in Live Mode to generate new summaries.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("AI summarization is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     if (!selectedPaperId) {
       showToast("Select a completed paper first.", "error");
       return;
     }
     setGenerating(true);
     try {
+      await ensureVisitorSession();
       const created = await analysisApi.generateSummary({
         paper_id: selectedPaperId,
         detail_level: detailLevel,
@@ -63,6 +88,14 @@ export function SummarizationPage() {
 
   async function handleExport(format: "pdf" | "docx") {
     if (!activeSummary) return;
+    if (isDemoMode || activeSummary.id.startsWith("demo-")) {
+      showToast("Switch to Live AI Mode to generate & export downloadable PDF/DOCX reports.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Report export is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     setExporting(true);
     try {
       const rep = await reportsApi.generate({
@@ -86,6 +119,7 @@ export function SummarizationPage() {
   }
 
   async function handleDelete(id: string) {
+    if (isDemoMode || id.startsWith("demo-")) return;
     try {
       await analysisApi.deleteSummary(id);
       const next = summaries.filter((s) => s.id !== id);
@@ -104,9 +138,14 @@ export function SummarizationPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-          Structured Summarization
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+            Structured Summarization
+          </h1>
+          <Badge tone={isDemoMode ? "brand" : "success"}>
+            {isDemoMode ? "Sample / Demo Data" : "Live Visitor History"}
+          </Badge>
+        </div>
         <p className="text-sm text-ink-secondary mt-1">
           Generate concise & deep academic briefs organized into objectives, methodology, findings, limitations, and conclusions.
         </p>

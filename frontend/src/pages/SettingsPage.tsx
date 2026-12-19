@@ -1,29 +1,53 @@
-import React, { useState } from "react";
-import { LogOut, Save, ShieldCheck } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Check, Copy, RefreshCw, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card, CardHeader } from "../components/ui/Card";
 import { Input } from "../components/ui/Input";
 import { useAuth, useToast } from "../hooks/useAuth";
-import { authApi } from "../services/auth";
+import { authApi, ensureVisitorSession } from "../services/auth";
 import { formatDateTime } from "../utils/format";
 
 export function SettingsPage() {
-  const { user, updateUser, logout } = useAuth();
+  const {
+    user,
+    visitorId,
+    appMode,
+    backendAvailability,
+    updateUser,
+    checkBackendHealth,
+    resetVisitorWorkspace,
+  } = useAuth();
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
-  const [fullName, setFullName] = useState(user?.full_name || "");
+  const [fullName, setFullName] = useState(user?.full_name || `Visitor ${visitorId.slice(0, 8)}`);
   const [institution, setInstitution] = useState(user?.institution || "");
   const [researchFocus, setResearchFocus] = useState(user?.research_focus || "");
   const [preferredLanguage, setPreferredLanguage] = useState(user?.preferred_language || "en-IN");
   const [saving, setSaving] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setFullName(user.full_name || "");
+      setInstitution(user.institution || "");
+      setResearchFocus(user.research_focus || "");
+      setPreferredLanguage(user.preferred_language || "en-IN");
+    }
+  }, [user]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (backendAvailability !== "online") {
+      showToast(
+        "AI backend is currently unavailable. Wake the backend first to save profile preferences.",
+        "error"
+      );
+      return;
+    }
     setSaving(true);
     try {
+      await ensureVisitorSession();
       const updated = await authApi.updateProfile({
         full_name: fullName.trim(),
         institution: institution.trim(),
@@ -31,7 +55,7 @@ export function SettingsPage() {
         preferred_language: preferredLanguage,
       });
       updateUser(updated);
-      showToast("Profile preferences saved.", "success");
+      showToast("Visitor preferences saved.", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to save profile.", "error");
     } finally {
@@ -39,38 +63,106 @@ export function SettingsPage() {
     }
   }
 
-  function handleLogout() {
-    logout();
-    navigate("/");
-  }
-
   return (
     <div className="space-y-6 max-w-3xl">
       <div>
         <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-          Settings
+          Workspace & Visitor Settings
         </h1>
         <p className="text-sm text-ink-secondary mt-1">
-          Manage your researcher profile, preferred Indic language, and active session.
+          Manage your anonymous browser visitor identity, preferred Indic language, and backend connection.
         </p>
       </div>
 
       <Card>
         <CardHeader
-          title="Researcher Profile"
-          subtitle="Used to personalize your workspace defaults"
+          title="Anonymous Visitor Identity"
+          subtitle="Unique browser-scoped identity persisted in localStorage — no login required"
+        />
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-zinc-50 border border-zinc-200/80">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-brand-700 shrink-0" />
+                <span className="text-xs font-semibold text-ink">Visitor ID</span>
+                <Badge tone={appMode === "live" ? "success" : "brand"}>
+                  {appMode === "live" ? "Live Mode" : "Demo Mode"}
+                </Badge>
+              </div>
+              <p className="text-xs font-mono text-ink-secondary mt-1 break-all">{visitorId}</p>
+              {user?.created_at && (
+                <p className="text-[11px] text-ink-muted mt-1">
+                  Backend workspace created {formatDateTime(user.created_at)}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(visitorId);
+                  setCopiedId(true);
+                  window.setTimeout(() => setCopiedId(false), 2000);
+                }}
+                icon={copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              >
+                {copiedId ? "Copied" : "Copy ID"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  resetVisitorWorkspace();
+                  showToast("Generated a fresh anonymous visitor identity.", "info");
+                }}
+                icon={<RotateCcw className="w-3.5 h-3.5" />}
+              >
+                New Visitor ID
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-ink-secondary">
+            <div>
+              <p className="font-medium text-ink">
+                Backend Status: <span className="capitalize">{backendAvailability}</span>
+              </p>
+              <p className="text-ink-muted mt-0.5">
+                Note: Render Free uses ephemeral local storage; uploaded PDFs and SQLite records may reset after server restarts or redeployments.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => checkBackendHealth(true)}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+            >
+              Check / Wake Backend
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Researcher Preferences"
+          subtitle="Saved to your isolated visitor workspace when the backend is online"
         />
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="Full Name"
+              label="Display Name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               required
             />
             <Input
-              label="Email Address"
-              value={user?.email || ""}
+              label="Workspace Scope"
+              value={`visitor-${visitorId.slice(0, 8)}`}
               disabled
               className="bg-zinc-50 text-zinc-500"
             />
@@ -115,38 +207,16 @@ export function SettingsPage() {
           </div>
 
           <div className="pt-2">
-            <Button type="submit" loading={saving} icon={<Save className="w-4 h-4" />}>
+            <Button
+              type="submit"
+              loading={saving}
+              disabled={backendAvailability !== "online"}
+              icon={<Save className="w-4 h-4" />}
+            >
               Save Changes
             </Button>
           </div>
         </form>
-      </Card>
-
-      <Card>
-        <CardHeader
-          title="Session & Security"
-          subtitle="JWT-authenticated workspace session"
-        />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1 text-xs text-ink-secondary">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-brand-700" />
-              <span className="font-medium text-ink">Authenticated Session Active</span>
-              <Badge tone="brand">{user?.is_admin ? "Admin" : "Researcher"}</Badge>
-            </div>
-            <p className="text-ink-muted">
-              Account created {user?.created_at ? formatDateTime(user.created_at) : ""}
-            </p>
-          </div>
-
-          <Button
-            variant="outline"
-            onClick={handleLogout}
-            icon={<LogOut className="w-4 h-4" />}
-          >
-            Sign Out
-          </Button>
-        </div>
       </Card>
     </div>
   );

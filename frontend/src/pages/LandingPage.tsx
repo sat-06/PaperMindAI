@@ -16,7 +16,6 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { BrandLogo } from "../components/BrandLogo";
-import { useAuth } from "../hooks/useAuth";
 
 const FEATURES = [
   {
@@ -105,8 +104,6 @@ const INDIC_LANGUAGES = [
 ];
 
 export function LandingPage() {
-  const { user } = useAuth();
-
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col">
       {/* Navbar */}
@@ -125,29 +122,12 @@ export function LandingPage() {
             </a>
           </nav>
           <div className="flex items-center gap-3">
-            {user ? (
-              <Link
-                to="/dashboard"
-                className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors"
-              >
-                Open Workspace <ArrowRight className="w-4 h-4" />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="text-sm font-medium text-ink-secondary hover:text-ink px-3 py-1.5"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/register"
-                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors shadow-soft"
-                >
-                  Get Started <ArrowRight className="w-4 h-4" />
-                </Link>
-              </>
-            )}
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors shadow-soft"
+            >
+              Open Workspace <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </div>
       </header>
@@ -172,10 +152,10 @@ export function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link
-                to={user ? "/dashboard" : "/register"}
+                to="/dashboard"
                 className="inline-flex items-center gap-2 h-11 px-6 rounded-xl bg-brand-700 text-white text-sm font-semibold hover:bg-brand-800 transition-colors shadow-card"
               >
-                {user ? "Go to Dashboard" : "Get Started Free"}
+                Explore Demo Dashboard
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <a
@@ -365,10 +345,10 @@ export function LandingPage() {
             <div className="p-5 rounded-xl bg-white border border-zinc-200/80 flex items-start gap-3">
               <ShieldCheck className="w-5 h-5 text-brand-700 shrink-0 mt-0.5" />
               <div>
-                <h4 className="text-sm font-semibold text-ink">Strict User Isolation</h4>
+                <h4 className="text-sm font-semibold text-ink">Isolated Visitor Workspaces</h4>
                 <p className="text-xs text-ink-secondary mt-1">
-                  Every uploaded paper, FAISS index, conversation, and generated artifact is
-                  strictly scoped to your authenticated account.
+                  Explore sample research immediately or upload your own PDFs with browser-scoped
+                  anonymous visitor isolation—no registration required.
                 </p>
               </div>
             </div>
@@ -420,10 +400,10 @@ export function LandingPage() {
             </p>
             <div className="mt-6">
               <Link
-                to="/register"
+                to="/dashboard"
                 className="inline-flex items-center gap-2 text-sm font-semibold text-brand-700 hover:text-brand-800"
               >
-                Start translating & listening <ArrowRight className="w-4 h-4" />
+                Start exploring & translating <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
           </div>
@@ -453,11 +433,11 @@ export function LandingPage() {
             IndicResearchMind — Built with FastAPI, React, Quantized ONNX, FAISS CPU & Sarvam AI.
           </p>
           <div className="flex items-center gap-5 text-xs font-medium text-ink-secondary">
-            <Link to="/login" className="hover:text-ink">
-              Sign In
+            <Link to="/dashboard" className="hover:text-ink">
+              Demo Dashboard
             </Link>
-            <Link to="/register" className="hover:text-ink">
-              Create Account
+            <Link to="/dashboard/library" className="hover:text-ink">
+              Research Library
             </Link>
           </div>
         </div>

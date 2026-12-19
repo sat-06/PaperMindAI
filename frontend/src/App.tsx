@@ -9,8 +9,6 @@ import { ComparisonPage } from "./pages/ComparisonPage";
 import { DashboardOverview } from "./pages/DashboardOverview";
 import { LandingPage } from "./pages/LandingPage";
 import { LibraryPage } from "./pages/LibraryPage";
-import { LoginPage } from "./pages/LoginPage";
-import { RegisterPage } from "./pages/RegisterPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { ResearchGapsPage } from "./pages/ResearchGapsPage";
 import { SearchPage } from "./pages/SearchPage";
@@ -25,8 +23,8 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/register" element={<Navigate to="/dashboard" replace />} />
 
             <Route
               path="/dashboard"

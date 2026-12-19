@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from "react";
 import { Check, Copy, Languages } from "lucide-react";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Textarea } from "../components/ui/Input";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_SUMMARIES, DEMO_TRANSLATION_LANGUAGES } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
 import { analysisApi } from "../services/analysis";
+import { ensureVisitorSession } from "../services/auth";
 import { mediaApi } from "../services/media";
 import type { LanguageOption, Summary } from "../types";
 
 export function TranslationPage() {
   const { showToast } = useToast();
-  const [languages, setLanguages] = useState<LanguageOption[]>([]);
+  const { appMode, backendAvailability } = useAuth();
+  const [languages, setLanguages] = useState<LanguageOption[]>(DEMO_TRANSLATION_LANGUAGES);
   const [summaries, setSummaries] = useState<Summary[]>([]);
   const [sourceLang, setSourceLang] = useState("auto");
   const [targetLang, setTargetLang] = useState("hi-IN");
@@ -22,11 +26,20 @@ export function TranslationPage() {
   const [translating, setTranslating] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    Promise.all([
-      mediaApi.getTranslationLanguages(),
-      analysisApi.listSummaries(),
-    ])
+    if (isDemoMode) {
+      setLanguages(DEMO_TRANSLATION_LANGUAGES);
+      setSummaries(DEMO_SUMMARIES);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      setLanguages(DEMO_TRANSLATION_LANGUAGES);
+      return;
+    }
+    ensureVisitorSession()
+      .then(() => Promise.all([mediaApi.getTranslationLanguages(), analysisApi.listSummaries()]))
       .then(([langs, sums]) => {
         setLanguages(langs);
         setSummaries(sums);
@@ -37,16 +50,24 @@ export function TranslationPage() {
           "error"
         )
       );
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   async function handleTranslate(e: React.FormEvent) {
     e.preventDefault();
 
     if (!sourceText.trim()) return;
+    if (backendAvailability !== "online") {
+      showToast(
+        "Live Indic translation is temporarily unavailable while the backend is sleeping or offline.",
+        "error"
+      );
+      return;
+    }
 
     setTranslating(true);
 
     try {
+      await ensureVisitorSession();
       const res = await mediaApi.translate({
         text: sourceText.trim(),
         source_language_code: sourceLang,
@@ -69,9 +90,14 @@ export function TranslationPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-          Indic Language Translation
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+            Indic Language Translation
+          </h1>
+          <Badge tone={backendAvailability === "online" ? "success" : "brand"}>
+            {backendAvailability === "online" ? "Live Sarvam Translate Ready" : "Offline Preview"}
+          </Badge>
+        </div>
         <p className="text-sm text-ink-secondary mt-1">
           Translate research abstracts, summaries, and technical notes across
           Sarvam AI's supported Indic languages.

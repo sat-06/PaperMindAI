@@ -6,8 +6,10 @@ import { Card, CardHeader } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input } from "../components/ui/Input";
 import { Skeleton } from "../components/ui/Skeleton";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_COMPARISONS, DEMO_REPORTS, DEMO_RESEARCH_GAPS, DEMO_SUMMARIES } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
 import { analysisApi } from "../services/analysis";
+import { ensureVisitorSession } from "../services/auth";
 import { reportsApi } from "../services/reports";
 import type {
   Comparison,
@@ -19,6 +21,7 @@ import { formatBytes, formatDateTime } from "../utils/format";
 
 export function ReportsPage() {
   const { showToast } = useToast();
+  const { appMode, backendAvailability } = useAuth();
   const [reports, setReports] = useState<GeneratedReport[]>([]);
   const [summaries, setSummaries] = useState<Summary[]>([]);
   const [comparisons, setComparisons] = useState<Comparison[]>([]);
@@ -27,28 +30,47 @@ export function ReportsPage() {
   const [sourceId, setSourceId] = useState("");
   const [fileFormat, setFileFormat] = useState<"pdf" | "docx">("pdf");
   const [customTitle, setCustomTitle] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    Promise.all([
-      reportsApi.list(),
-      analysisApi.listSummaries(),
-      analysisApi.listComparisons(),
-      analysisApi.listResearchGaps(),
-    ])
+    if (isDemoMode) {
+      setReports(DEMO_REPORTS);
+      setSummaries(DEMO_SUMMARIES);
+      setComparisons(DEMO_COMPARISONS);
+      setGaps(DEMO_RESEARCH_GAPS);
+      setSourceId(DEMO_SUMMARIES[0].id);
+      setLoading(false);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    ensureVisitorSession()
+      .then(() =>
+        Promise.all([
+          reportsApi.list(),
+          analysisApi.listSummaries(),
+          analysisApi.listComparisons(),
+          analysisApi.listResearchGaps(),
+        ])
+      )
       .then(([rList, sList, cList, gList]) => {
         setReports(rList);
         setSummaries(sList);
         setComparisons(cList);
         setGaps(gList);
-        if (sList.length > 0) setSourceId(sList[0].id);
+        setSourceId(sList[0]?.id || "");
       })
       .catch((err) =>
         showToast(err instanceof Error ? err.message : "Failed to load reports.", "error")
       )
       .finally(() => setLoading(false));
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   const sourceOptions =
     reportType === "summary"
@@ -66,12 +88,21 @@ export function ReportsPage() {
 
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
+    if (isDemoMode) {
+      showToast("Switch to Live AI Mode to generate & export real PDF/DOCX reports.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Report generation is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     if (!sourceId) {
       showToast("No source analysis available for this report type.", "error");
       return;
     }
     setGenerating(true);
     try {
+      await ensureVisitorSession();
       const created = await reportsApi.generate({
         report_type: reportType,
         source_id: sourceId,
@@ -80,7 +111,7 @@ export function ReportsPage() {
       });
       setReports((prev) => [created, ...prev]);
       setCustomTitle("");
-      showToast("Report generated and persisted to object storage.", "success");
+      showToast("Report generated and persisted.", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Report generation failed.", "error");
     } finally {
@@ -89,6 +120,10 @@ export function ReportsPage() {
   }
 
   async function handleDownload(rep: GeneratedReport) {
+    if (isDemoMode || rep.id.startsWith("demo-")) {
+      showToast("Sample report preview — generate a real PDF/DOCX report in Live AI Mode.", "info");
+      return;
+    }
     try {
       const blob = await reportsApi.downloadBlob(rep.id);
       const url = URL.createObjectURL(blob);
@@ -103,6 +138,7 @@ export function ReportsPage() {
   }
 
   async function handleDelete(id: string) {
+    if (isDemoMode || id.startsWith("demo-")) return;
     try {
       await reportsApi.delete(id);
       setReports((prev) => prev.filter((r) => r.id !== id));
@@ -117,9 +153,14 @@ export function ReportsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-          Academic Reports
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+            Academic Reports
+          </h1>
+          <Badge tone={isDemoMode ? "brand" : "success"}>
+            {isDemoMode ? "Sample / Demo Data" : "Live Visitor History"}
+          </Badge>
+        </div>
         <p className="text-sm text-ink-secondary mt-1">
           Export formatted PDF and DOCX reports from your summaries, multi-paper comparisons, and research gap analyses.
         </p>

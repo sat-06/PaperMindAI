@@ -21,6 +21,12 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class VisitorSessionRequest(BaseModel):
+    visitor_id: str = Field(min_length=32, max_length=64)
+    visitor_secret: str = Field(min_length=32, max_length=256)
+    preferred_language: str = Field(default="en-IN", max_length=20)
+
+
 class UpdateProfileRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     institution: str | None = Field(default=None, max_length=200)

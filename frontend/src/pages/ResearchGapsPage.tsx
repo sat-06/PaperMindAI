@@ -6,37 +6,54 @@ import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input } from "../components/ui/Input";
 import { Skeleton } from "../components/ui/Skeleton";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_PAPERS, DEMO_RESEARCH_GAPS } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
 import { analysisApi } from "../services/analysis";
+import { ensureVisitorSession } from "../services/auth";
 import { papersApi } from "../services/papers";
 import { reportsApi } from "../services/reports";
 import type { Paper, ResearchGapAnalysis } from "../types";
 
 export function ResearchGapsPage() {
   const { showToast } = useToast();
+  const { appMode, backendAvailability } = useAuth();
   const [papers, setPapers] = useState<Paper[]>([]);
   const [analyses, setAnalyses] = useState<ResearchGapAnalysis[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [active, setActive] = useState<ResearchGapAnalysis | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    Promise.all([
-      papersApi.list({ status: "completed" }),
-      analysisApi.listResearchGaps(),
-    ])
+    if (isDemoMode) {
+      setPapers(DEMO_PAPERS);
+      setAnalyses(DEMO_RESEARCH_GAPS);
+      setActive(DEMO_RESEARCH_GAPS[0]);
+      setSelectedIds(DEMO_RESEARCH_GAPS[0].paper_ids);
+      setLoading(false);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    ensureVisitorSession()
+      .then(() => Promise.all([papersApi.list({ status: "completed" }), analysisApi.listResearchGaps()]))
       .then(([pList, gList]) => {
         setPapers(pList);
         setAnalyses(gList);
-        if (gList.length > 0) setActive(gList[0]);
+        setActive(gList[0] || null);
+        setSelectedIds([]);
       })
       .catch((err) =>
         showToast(err instanceof Error ? err.message : "Failed to load gap analyses.", "error")
       )
       .finally(() => setLoading(false));
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   function togglePaper(pid: string) {
     setSelectedIds((prev) =>
@@ -45,12 +62,21 @@ export function ResearchGapsPage() {
   }
 
   async function handleGenerate() {
+    if (isDemoMode) {
+      showToast("Demo Mode shows a sample gap analysis. Upload PDFs in Live Mode to run new analyses.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Research gap analysis is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     if (selectedIds.length < 1) {
       showToast("Select at least 1 completed paper.", "error");
       return;
     }
     setGenerating(true);
     try {
+      await ensureVisitorSession();
       const created = await analysisApi.generateResearchGaps({
         title: title.trim() || undefined,
         paper_ids: selectedIds,
@@ -68,6 +94,14 @@ export function ResearchGapsPage() {
 
   async function handleExport(format: "pdf" | "docx") {
     if (!active) return;
+    if (isDemoMode || active.id.startsWith("demo-")) {
+      showToast("Switch to Live AI Mode to generate & export downloadable PDF/DOCX reports.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Report export is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     try {
       const rep = await reportsApi.generate({
         report_type: "research_gaps",
@@ -88,6 +122,7 @@ export function ResearchGapsPage() {
   }
 
   async function handleDelete(id: string) {
+    if (isDemoMode || id.startsWith("demo-")) return;
     try {
       await analysisApi.deleteResearchGap(id);
       const next = analyses.filter((a) => a.id !== id);
@@ -103,9 +138,14 @@ export function ResearchGapsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-          Research Gap Analysis
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+            Research Gap Analysis
+          </h1>
+          <Badge tone={isDemoMode ? "brand" : "success"}>
+            {isDemoMode ? "Sample / Demo Data" : "Live Visitor History"}
+          </Badge>
+        </div>
         <p className="text-sm text-ink-secondary mt-1">
           Identify common themes, limitations, conflicting findings, and unexplored directions—with strict separation between source claims and AI suggestions.
         </p>

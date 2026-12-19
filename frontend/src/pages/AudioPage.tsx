@@ -5,42 +5,64 @@ import { Button } from "../components/ui/Button";
 import { Card, CardHeader } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/Skeleton";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_AUDIO_FILES, DEMO_AUDIO_LANGUAGES, DEMO_SUMMARIES } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
 import { analysisApi } from "../services/analysis";
+import { ensureVisitorSession } from "../services/auth";
 import { mediaApi } from "../services/media";
 import type { AudioFile, LanguageOption, Summary } from "../types";
 import { formatBytes, formatDateTime } from "../utils/format";
 
 export function AudioPage() {
   const { showToast } = useToast();
+  const { appMode, backendAvailability } = useAuth();
   const [summaries, setSummaries] = useState<Summary[]>([]);
-  const [languages, setLanguages] = useState<LanguageOption[]>([]);
+  const [languages, setLanguages] = useState<LanguageOption[]>(DEMO_AUDIO_LANGUAGES);
   const [audioList, setAudioList] = useState<AudioFile[]>([]);
   const [selectedSummaryId, setSelectedSummaryId] = useState("");
   const [selectedLang, setSelectedLang] = useState("en-IN");
   const [pace, setPace] = useState(1.0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
   const [activeAudioTitle, setActiveAudioTitle] = useState<string>("");
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    Promise.all([
-      analysisApi.listSummaries(),
-      mediaApi.getAudioLanguages(),
-      mediaApi.listAudio(),
-    ])
+    if (isDemoMode) {
+      setSummaries(DEMO_SUMMARIES);
+      setLanguages(DEMO_AUDIO_LANGUAGES);
+      setAudioList(DEMO_AUDIO_FILES);
+      setSelectedSummaryId(DEMO_SUMMARIES[0].id);
+      setLoading(false);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      setLanguages(DEMO_AUDIO_LANGUAGES);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    ensureVisitorSession()
+      .then(() =>
+        Promise.all([
+          analysisApi.listSummaries(),
+          mediaApi.getAudioLanguages(),
+          mediaApi.listAudio(),
+        ])
+      )
       .then(([sList, lList, aList]) => {
         setSummaries(sList);
         setLanguages(lList);
         setAudioList(aList);
-        if (sList.length > 0) setSelectedSummaryId(sList[0].id);
+        setSelectedSummaryId(sList[0]?.id || "");
       })
       .catch((err) =>
         showToast(err instanceof Error ? err.message : "Failed to load audio workspace.", "error")
       )
       .finally(() => setLoading(false));
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   useEffect(() => {
     return () => {
@@ -50,12 +72,21 @@ export function AudioPage() {
 
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
+    if (isDemoMode) {
+      showToast("Switch to Live AI Mode and generate a summary to synthesize live TTS audio.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Audio synthesis is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     if (!selectedSummaryId) {
       showToast("Generate a paper summary first.", "error");
       return;
     }
     setGenerating(true);
     try {
+      await ensureVisitorSession();
       const created = await mediaApi.generateAudio({
         summary_id: selectedSummaryId,
         language_code: selectedLang,
@@ -71,6 +102,10 @@ export function AudioPage() {
   }
 
   async function handlePlay(item: AudioFile) {
+    if (isDemoMode || item.id.startsWith("demo-")) {
+      showToast("Sample audio metadata preview — synthesize a real WAV briefing in Live AI Mode.", "info");
+      return;
+    }
     try {
       const blob = await mediaApi.fetchAudioBlob(item.id);
       if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
@@ -83,6 +118,10 @@ export function AudioPage() {
   }
 
   async function handleDownload(item: AudioFile) {
+    if (isDemoMode || item.id.startsWith("demo-")) {
+      showToast("Sample audio preview — synthesize a real WAV briefing in Live AI Mode.", "info");
+      return;
+    }
     try {
       const blob = await mediaApi.downloadAudioBlob(item.id);
       const url = URL.createObjectURL(blob);
@@ -97,6 +136,7 @@ export function AudioPage() {
   }
 
   async function handleDelete(id: string) {
+    if (isDemoMode || id.startsWith("demo-")) return;
     try {
       await mediaApi.deleteAudio(id);
       setAudioList((prev) => prev.filter((x) => x.id !== id));
@@ -111,9 +151,14 @@ export function AudioPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-          Audio Summaries
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+            Audio Summaries
+          </h1>
+          <Badge tone={isDemoMode ? "brand" : "success"}>
+            {isDemoMode ? "Sample / Demo Data" : "Live Visitor History"}
+          </Badge>
+        </div>
         <p className="text-sm text-ink-secondary mt-1">
           Convert paper summaries into spoken briefings across supported Indic languages via Sarvam Bulbul TTS.
         </p>

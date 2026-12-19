@@ -324,3 +324,84 @@ def test_lazy_startup_imports_without_heavy_libs():
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+
+
+@pytest.mark.asyncio
+async def test_anonymous_visitor_session_persistence_and_isolation(client):
+    visitor_a = str(uuid.uuid4())
+    secret_a = "a" * 64
+    visitor_b = str(uuid.uuid4())
+    secret_b = "b" * 64
+
+    # 1. Supplying X-Visitor-Id alone without Bearer JWT is rejected (401)
+    no_jwt = await client.get("/api/papers", headers={"X-Visitor-Id": visitor_a})
+    assert no_jwt.status_code == 401
+
+    # 2. Register anonymous Visitor A
+    sess_a = await client.post(
+        "/api/auth/visitor",
+        json={"visitor_id": visitor_a, "visitor_secret": secret_a},
+    )
+    assert sess_a.status_code == 200, sess_a.text
+    token_a = sess_a.json()["access_token"]
+    headers_a = {"Authorization": f"Bearer {token_a}", "X-Visitor-Id": visitor_a}
+
+    # 3. Attacker knowing visitor_a UUID but wrong secret is rejected (401)
+    hijack = await client.post(
+        "/api/auth/visitor",
+        json={"visitor_id": visitor_a, "visitor_secret": "wrong-" + ("z" * 58)},
+    )
+    assert hijack.status_code == 401
+
+    # 4. Visitor A uploads a PDF
+    pdf_bytes = _build_pdf_bytes(
+        "Visitor A Private Paper",
+        ["Visitor A confidential experiment on Marathi speech recognition."],
+    )
+    up_a = await client.post(
+        "/api/papers/upload",
+        headers=headers_a,
+        files={"file": ("visitor_a.pdf", pdf_bytes, "application/pdf")},
+        data={"title": "Visitor A Paper"},
+    )
+    assert up_a.status_code == 201
+    paper_a_id = up_a.json()["id"]
+    status_a = await _poll_until_terminal(client, headers_a, paper_a_id)
+    assert status_a["status"] == "completed"
+
+    # 5. Visitor B session cannot access Visitor A's paper or spoof Visitor A header
+    sess_b = await client.post(
+        "/api/auth/visitor",
+        json={"visitor_id": visitor_b, "visitor_secret": secret_b},
+    )
+    assert sess_b.status_code == 200
+    token_b = sess_b.json()["access_token"]
+    headers_b = {"Authorization": f"Bearer {token_b}", "X-Visitor-Id": visitor_b}
+
+    list_b = await client.get("/api/papers", headers=headers_b)
+    assert list_b.status_code == 200
+    assert list_b.json() == []
+
+    get_a_by_b = await client.get(f"/api/papers/{paper_a_id}", headers=headers_b)
+    assert get_a_by_b.status_code == 404
+
+    spoof_header = await client.get(
+        "/api/papers",
+        headers={"Authorization": f"Bearer {token_b}", "X-Visitor-Id": visitor_a},
+    )
+    assert spoof_header.status_code == 403
+
+    # 6. Visitor A revisits with same (visitor_id, visitor_secret) and recovers history
+    revisit_a = await client.post(
+        "/api/auth/visitor",
+        json={"visitor_id": visitor_a, "visitor_secret": secret_a},
+    )
+    assert revisit_a.status_code == 200
+    new_token_a = revisit_a.json()["access_token"]
+    list_a = await client.get(
+        "/api/papers",
+        headers={"Authorization": f"Bearer {new_token_a}", "X-Visitor-Id": visitor_a},
+    )
+    assert list_a.status_code == 200
+    assert len(list_a.json()) == 1
+    assert list_a.json()[0]["id"] == paper_a_id
