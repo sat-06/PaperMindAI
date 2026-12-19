@@ -1,4 +1,4 @@
-import { apiRequest } from "./api";
+import { apiRequest, TIMEOUTS } from "./api";
 import type {
   Comparison,
   ResearchGapAnalysis,
@@ -19,6 +19,7 @@ export const analysisApi = {
     apiRequest<Summary>("/api/summaries/generate", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
     }),
   deleteSummary: (summaryId: string) =>
     apiRequest<void>(`/api/summaries/${summaryId}`, { method: "DELETE" }),
@@ -29,6 +30,7 @@ export const analysisApi = {
     apiRequest<Comparison>("/api/comparisons/generate", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
     }),
   deleteComparison: (comparisonId: string) =>
     apiRequest<void>(`/api/comparisons/${comparisonId}`, { method: "DELETE" }),
@@ -39,6 +41,7 @@ export const analysisApi = {
     apiRequest<ResearchGapAnalysis>("/api/research-gaps/generate", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
     }),
   deleteResearchGap: (analysisId: string) =>
     apiRequest<void>(`/api/research-gaps/${analysisId}`, { method: "DELETE" }),

@@ -1,4 +1,4 @@
-import { apiDownloadBlob, apiRequest } from "./api";
+import { apiDownloadBlob, apiRequest, ensureBackendReady, TIMEOUTS } from "./api";
 import type { Paper, PaperDetail, PaperStatusResponse } from "../types";
 
 export const papersApi = {
@@ -14,20 +14,29 @@ export const papersApi = {
     if (params?.sort_by) qs.set("sort_by", params.sort_by);
     if (params?.sort_dir) qs.set("sort_dir", params.sort_dir);
     const query = qs.toString();
-    return apiRequest<Paper[]>(`/api/papers${query ? `?${query}` : ""}`);
+    return apiRequest<Paper[]>(`/api/papers${query ? `?${query}` : ""}`, {
+      timeoutMs: TIMEOUTS.DEFAULT,
+    });
   },
 
-  upload: (formData: FormData) =>
-    apiRequest<PaperDetail>("/api/papers/upload", {
+  upload: async (formData: FormData) => {
+    await ensureBackendReady();
+    return apiRequest<PaperDetail>("/api/papers/upload", {
       method: "POST",
       body: formData,
-      timeoutMs: 90_000,
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
+    });
+  },
+
+  get: (paperId: string) =>
+    apiRequest<PaperDetail>(`/api/papers/${paperId}`, {
+      timeoutMs: TIMEOUTS.DEFAULT,
     }),
 
-  get: (paperId: string) => apiRequest<PaperDetail>(`/api/papers/${paperId}`),
-
   getStatus: (paperId: string) =>
-    apiRequest<PaperStatusResponse>(`/api/papers/${paperId}/status`),
+    apiRequest<PaperStatusResponse>(`/api/papers/${paperId}/status`, {
+      timeoutMs: TIMEOUTS.DEFAULT,
+    }),
 
   update: (
     paperId: string,
@@ -38,26 +47,41 @@ export const papersApi = {
     apiRequest<Paper>(`/api/papers/${paperId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.DEFAULT,
     }),
 
-  reprocess: (paperId: string, forceOcr = false) =>
-    apiRequest<PaperDetail>(
+  reprocess: async (paperId: string, forceOcr = false) => {
+    await ensureBackendReady();
+    return apiRequest<PaperDetail>(
       `/api/papers/${paperId}/reprocess?force_ocr=${forceOcr}`,
-      { method: "POST" }
-    ),
+      {
+        method: "POST",
+        timeoutMs: TIMEOUTS.LONG_RUNNING,
+      }
+    );
+  },
 
-  runOcr: (payload: {
+  runOcr: async (payload: {
     paper_id: string;
     language: string;
     content_type: "printed" | "handwritten" | "mixed";
-  }) =>
-    apiRequest<PaperDetail>("/api/ocr/process", {
+  }) => {
+    await ensureBackendReady();
+    return apiRequest<PaperDetail>("/api/ocr/process", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
+    });
+  },
+
+  downloadBlob: (paperId: string) =>
+    apiDownloadBlob(`/api/papers/${paperId}/download`, {
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
     }),
 
-  downloadBlob: (paperId: string) => apiDownloadBlob(`/api/papers/${paperId}/download`),
-
   delete: (paperId: string) =>
-    apiRequest<void>(`/api/papers/${paperId}`, { method: "DELETE" }),
+    apiRequest<void>(`/api/papers/${paperId}`, {
+      method: "DELETE",
+      timeoutMs: TIMEOUTS.DEFAULT,
+    }),
 };

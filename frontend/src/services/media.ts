@@ -1,4 +1,4 @@
-import { apiDownloadBlob, apiRequest } from "./api";
+import { apiDownloadBlob, apiRequest, TIMEOUTS } from "./api";
 import type { AudioFile, LanguageOption, TranslationResponse } from "../types";
 
 export const mediaApi = {
@@ -15,6 +15,7 @@ export const mediaApi = {
     apiRequest<TranslationResponse>("/api/translation/translate", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
     }),
 
   // Audio Summaries
@@ -32,6 +33,7 @@ export const mediaApi = {
     apiRequest<AudioFile>("/api/audio/generate", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
     }),
 
   fetchAudioBlob: (audioId: string) =>

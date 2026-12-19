@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
-from pypdf import PdfReader
 
 from app.core.config import get_settings
 from app.utils.chunking import clean_extracted_text
@@ -70,6 +69,8 @@ class PdfService:
 
     def extract_text_sync(self, pdf_path: Path) -> PdfExtractionResult:
         """Extract text page-by-page with strict page limits and periodic GC."""
+        from pypdf import PdfReader
+
         settings = get_settings()
         memory_monitor.check_memory_budget("pdf_extraction")
 

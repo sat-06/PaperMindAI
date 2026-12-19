@@ -6,16 +6,17 @@ import asyncio
 import gc
 import logging
 import threading
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-import httpx
-import numpy as np
-import onnxruntime as ort
 from fastapi import HTTPException, status
-from tokenizers import Tokenizer
 
 from app.core.config import get_settings
 from app.utils.memory_monitor import memory_monitor
+
+if TYPE_CHECKING:
+    import numpy as np
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,9 @@ class EmbeddingService:
                 )
 
             with memory_monitor.track("embedding"):
+                import onnxruntime as ort
+                from tokenizers import Tokenizer
+
                 tokenizer = Tokenizer.from_file(str(tokenizer_path))
                 tokenizer.enable_truncation(max_length=settings.EMBEDDING_MAX_LENGTH)
                 tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
@@ -93,6 +97,8 @@ class EmbeddingService:
                 )
 
     def _embed_batch_onnx(self, texts: list[str]) -> np.ndarray:
+        import numpy as np
+
         self._load_onnx_model()
         assert self._tokenizer is not None and self._session is not None
 
@@ -120,6 +126,8 @@ class EmbeddingService:
 
     def embed_texts_sync(self, texts: list[str]) -> np.ndarray:
         """Synchronously encode texts in bounded batches into L2-normalized float32 vectors."""
+        import numpy as np
+
         settings = get_settings()
         if not texts:
             return np.zeros((0, settings.EMBEDDING_DIM), dtype=np.float32)
@@ -144,6 +152,9 @@ class EmbeddingService:
         return result
 
     async def _embed_remote(self, texts: list[str]) -> np.ndarray:
+        import httpx
+        import numpy as np
+
         settings = get_settings()
         if not settings.REMOTE_EMBEDDING_URL:
             raise HTTPException(

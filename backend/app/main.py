@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -11,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
-from app.core.database import engine, run_migrations
+from app.core.database import engine, ensure_migrations_up_to_date
 from app.core.logging import configure_logging
 from app.routes import (
     audio,
@@ -40,7 +39,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     if settings.ENVIRONMENT != "test":
         try:
-            await asyncio.to_thread(run_migrations)
+            await ensure_migrations_up_to_date()
         except Exception:
             logger.exception("Startup database migration failed")
             raise

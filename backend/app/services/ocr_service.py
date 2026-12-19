@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 
 from fastapi import HTTPException, status
-from pypdf import PdfReader, PdfWriter
 
 from app.core.config import get_settings
 from app.services.sarvam_client import sarvam_client
@@ -25,6 +24,8 @@ class OcrService:
 
     def _slice_pdf_if_needed(self, source_pdf: Path, max_pages: int) -> tuple[Path, int, bool]:
         """Return a PDF capped at max_pages to stay within OCR & memory limits."""
+        from pypdf import PdfReader, PdfWriter
+
         reader: PdfReader | None = None
         writer: PdfWriter | None = None
         try:

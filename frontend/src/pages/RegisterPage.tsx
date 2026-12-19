@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { BrandLogo } from "../components/BrandLogo";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -8,7 +8,7 @@ import { Input } from "../components/ui/Input";
 import { useAuth, useToast } from "../hooks/useAuth";
 
 export function RegisterPage() {
-  const { register } = useAuth();
+  const { register, backendStatus } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -64,6 +64,13 @@ export function RegisterPage() {
 
         <Card>
           <form onSubmit={handleSubmit} className="space-y-4">
+            {submitting &&
+              (backendStatus.phase === "waking" || backendStatus.phase === "slow") && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>{backendStatus.message}</span>
+                </div>
+              )}
             {error && (
               <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                 {error}

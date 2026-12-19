@@ -18,7 +18,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Input } from "../components/ui/Input";
 import { Modal } from "../components/ui/Modal";
 import { CardSkeleton } from "../components/ui/Skeleton";
-import { useToast } from "../hooks/useAuth";
+import { useToast, useAuth } from "../hooks/useAuth";
 import { papersApi } from "../services/papers";
 import type { Paper, PaperDetail, ProcessingJob } from "../types";
 import { formatBytes, formatDate } from "../utils/format";
@@ -28,6 +28,7 @@ const ACTIVE_PAPER_STATUSES = new Set(["pending", "queued", "processing"]);
 
 export function LibraryPage() {
   const { showToast } = useToast();
+  const { backendStatus } = useAuth();
   const [papers, setPapers] = useState<Paper[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -619,6 +620,14 @@ export function LibraryPage() {
             />
             Automatically invoke Sarvam Document AI OCR if scanned PDF detected
           </label>
+
+          {uploading &&
+            (backendStatus.phase === "waking" || backendStatus.phase === "slow") && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>{backendStatus.message}</span>
+              </div>
+            )}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" type="button" onClick={() => setUploadOpen(false)}>

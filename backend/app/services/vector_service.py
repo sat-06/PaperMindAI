@@ -7,15 +7,18 @@ import gc
 import logging
 from collections import OrderedDict
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-import faiss
-import numpy as np
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models.paper import PaperChunk, ResearchPaper
 from app.utils.memory_monitor import memory_monitor
+
+if TYPE_CHECKING:
+    import faiss
+    import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +41,9 @@ class VectorService:
         self, db: AsyncSession, user_id: str
     ) -> UserVectorCacheEntry:
         """Rebuild a user's FAISS IndexFlatIP from persisted PaperChunk embeddings."""
+        import faiss
+        import numpy as np
+
         settings = get_settings()
         dim = settings.EMBEDDING_DIM
 
@@ -133,6 +139,8 @@ class VectorService:
         min_score: float = 0.0,
     ) -> list[tuple[str, float]]:
         """Search a user's FAISS index and return [(chunk_id, cosine_score), ...]."""
+        import numpy as np
+
         entry = await self.get_or_load_user_index(db, user_id)
         if entry.index.ntotal == 0:
             return []
