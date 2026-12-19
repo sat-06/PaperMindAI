@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import tempfile
 import time
@@ -24,21 +25,31 @@ class OcrService:
 
     def _slice_pdf_if_needed(self, source_pdf: Path, max_pages: int) -> tuple[Path, int, bool]:
         """Return a PDF capped at max_pages to stay within OCR & memory limits."""
-        reader = PdfReader(str(source_pdf))
-        total = len(reader.pages)
-        if total <= max_pages:
-            return source_pdf, total, False
+        reader: PdfReader | None = None
+        writer: PdfWriter | None = None
+        try:
+            with open(source_pdf, "rb") as fh:
+                reader = PdfReader(fh)
+                total = len(reader.pages)
+                if total <= max_pages:
+                    return source_pdf, total, False
 
-        writer = PdfWriter()
-        for i in range(max_pages):
-            writer.add_page(reader.pages[i])
+                writer = PdfWriter()
+                for i in range(max_pages):
+                    writer.add_page(reader.pages[i])
 
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
-        tmp_path = Path(tmp.name)
-        tmp.close()
-        with open(tmp_path, "wb") as f:
-            writer.write(f)
-        return tmp_path, max_pages, True
+                tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+                tmp_path = Path(tmp.name)
+                tmp.close()
+                with open(tmp_path, "wb") as f:
+                    writer.write(f)
+                return tmp_path, max_pages, True
+        finally:
+            if writer is not None:
+                del writer
+            if reader is not None:
+                del reader
+            gc.collect()
 
     def run_doc_ai_sync(
         self,

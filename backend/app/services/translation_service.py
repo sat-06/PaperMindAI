@@ -53,7 +53,7 @@ class TranslationService:
                 detail=f"Unsupported target language: {target_language_code}",
             )
         if (
-            source_language_code != "auto"
+            source_language_code not in {"auto", "en-IN"}
             and source_language_code not in SUPPORTED_TRANSLATION_LANGUAGES
         ):
             raise HTTPException(

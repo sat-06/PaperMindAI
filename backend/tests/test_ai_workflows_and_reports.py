@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from tests.test_api_and_isolation import make_sample_pdf_bytes
+from tests.test_api_and_isolation import make_sample_pdf_bytes, wait_for_paper_status
 
 
 def make_tiny_wav_base64() -> str:
@@ -67,6 +67,9 @@ async def test_full_research_pipeline_and_reports(client):
     assert up1.status_code == 201 and up2.status_code == 201
     p1_id = up1.json()["id"]
     p2_id = up2.json()["id"]
+    s1 = await wait_for_paper_status(client, headers, p1_id)
+    s2 = await wait_for_paper_status(client, headers, p2_id)
+    assert s1["status"] == "completed" and s2["status"] == "completed"
 
     # 1. RAG Chat
     conv = await client.post(

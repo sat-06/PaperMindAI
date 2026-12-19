@@ -37,6 +37,7 @@ SUPPORTED_TTS_LANGUAGES: dict[str, dict[str, object]] = {
 }
 
 SUPPORTED_DOC_AI_LANGUAGES: dict[str, str] = {
+    "en-IN": "English (India)",
     **SUPPORTED_TRANSLATION_LANGUAGES,
 }
 

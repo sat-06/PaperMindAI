@@ -48,7 +48,11 @@ async def get_dashboard_stats(
 
     total_papers = sum(status_counts.values())
     processed_papers = status_counts.get("completed", 0)
-    pending_papers = status_counts.get("pending", 0) + status_counts.get("processing", 0)
+    pending_papers = (
+        status_counts.get("pending", 0)
+        + status_counts.get("processing", 0)
+        + status_counts.get("queued", 0)
+    )
     failed_papers = status_counts.get("failed", 0)
 
     total_chunks = (

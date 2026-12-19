@@ -33,7 +33,7 @@ export function StatusBadge({ status }: { status: string }) {
   const tone: Tone =
     normalized === "completed"
       ? "success"
-      : normalized === "processing" || normalized === "pending"
+      : normalized === "processing" || normalized === "pending" || normalized === "queued"
       ? "warning"
       : normalized === "failed"
       ? "danger"

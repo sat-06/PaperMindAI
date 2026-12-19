@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Download,
   Eye,
   FileText,
+  Loader2,
   RefreshCw,
   ScanText,
   Search,
@@ -19,8 +20,11 @@ import { Modal } from "../components/ui/Modal";
 import { CardSkeleton } from "../components/ui/Skeleton";
 import { useToast } from "../hooks/useAuth";
 import { papersApi } from "../services/papers";
-import type { Paper, PaperDetail } from "../types";
+import type { Paper, PaperDetail, ProcessingJob } from "../types";
 import { formatBytes, formatDate } from "../utils/format";
+
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const ACTIVE_PAPER_STATUSES = new Set(["pending", "queued", "processing"]);
 
 export function LibraryPage() {
   const { showToast } = useToast();
@@ -49,6 +53,9 @@ export function LibraryPage() {
   const [deleteTarget, setDeleteTarget] = useState<Paper | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+  const [jobsByPaperId, setJobsByPaperId] = useState<Record<string, ProcessingJob>>({});
+  const detailPaperRef = useRef<PaperDetail | null>(null);
+  detailPaperRef.current = detailPaper;
 
   const fetchPapers = useCallback(async () => {
     setLoading(true);
@@ -71,10 +78,111 @@ export function LibraryPage() {
     fetchPapers();
   }, [fetchPapers]);
 
+  const activePaperIdsKey = papers
+    .filter((p) => ACTIVE_PAPER_STATUSES.has(p.status))
+    .map((p) => p.id)
+    .sort()
+    .join(",");
+
+  useEffect(() => {
+    if (!activePaperIdsKey) return;
+    const activeIds = activePaperIdsKey.split(",");
+    let cancelled = false;
+
+    const pollStatuses = async () => {
+      const results = await Promise.allSettled(
+        activeIds.map((id) => papersApi.getStatus(id))
+      );
+      if (cancelled) return;
+
+      let shouldRefreshList = false;
+      for (const res of results) {
+        if (res.status !== "fulfilled") continue;
+        const statusInfo = res.value;
+
+        if (statusInfo.latest_job) {
+          const job = statusInfo.latest_job;
+          setJobsByPaperId((prev) => ({ ...prev, [statusInfo.paper_id]: job }));
+        }
+
+        setPapers((prev) =>
+          prev.map((p) =>
+            p.id === statusInfo.paper_id
+              ? {
+                  ...p,
+                  status: statusInfo.status,
+                  error_message: statusInfo.error_message,
+                  page_count: statusInfo.page_count,
+                  chunk_count: statusInfo.chunk_count,
+                  extraction_method: statusInfo.extraction_method,
+                  is_scanned: statusInfo.is_scanned,
+                }
+              : p
+          )
+        );
+
+        if (statusInfo.status === "completed") {
+          shouldRefreshList = true;
+          showToast("Paper processing and indexing completed.", "success");
+          if (detailPaperRef.current?.id === statusInfo.paper_id) {
+            papersApi
+              .get(statusInfo.paper_id)
+              .then((freshDetail) => {
+                if (!cancelled) setDetailPaper(freshDetail);
+              })
+              .catch(() => {});
+          }
+        } else if (statusInfo.status === "failed") {
+          shouldRefreshList = true;
+          showToast(
+            statusInfo.error_message || "Paper processing failed.",
+            "error"
+          );
+          if (detailPaperRef.current?.id === statusInfo.paper_id) {
+            papersApi
+              .get(statusInfo.paper_id)
+              .then((freshDetail) => {
+                if (!cancelled) setDetailPaper(freshDetail);
+              })
+              .catch(() => {});
+          }
+        }
+      }
+
+      if (shouldRefreshList && !cancelled) {
+        papersApi
+          .list({
+            search: search.trim() || undefined,
+            status: statusFilter,
+            sort_by: sortBy,
+            sort_dir: sortBy === "title" ? "asc" : "desc",
+          })
+          .then((list) => {
+            if (!cancelled) setPapers(list);
+          })
+          .catch(() => {});
+      }
+    };
+
+    const timer = window.setInterval(pollStatuses, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activePaperIdsKey, search, statusFilter, sortBy, showToast]);
+
   function handleFilePicked(file: File | null) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".pdf")) {
       showToast("Only PDF files are supported.", "error");
+      return;
+    }
+    if (file.size === 0) {
+      showToast("Selected PDF file is empty.", "error");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast("PDF exceeds the 15 MB upload limit.", "error");
       return;
     }
     setSelectedFile(file);
@@ -102,8 +210,19 @@ export function LibraryPage() {
       fd.append("language", language);
       fd.append("use_ocr_if_scanned", String(useOcr));
 
-      await papersApi.upload(fd);
-      showToast("Paper uploaded, extracted, and indexed successfully.", "success");
+      const uploaded = await papersApi.upload(fd);
+      if (uploaded.latest_job) {
+        const job = uploaded.latest_job;
+        setJobsByPaperId((prev) => ({ ...prev, [uploaded.id]: job }));
+      }
+      if (ACTIVE_PAPER_STATUSES.has(uploaded.status)) {
+        showToast(
+          "PDF uploaded! Text extraction and ONNX indexing are running in the background.",
+          "info"
+        );
+      } else {
+        showToast("Paper uploaded, extracted, and indexed successfully.", "success");
+      }
       setUploadOpen(false);
       setSelectedFile(null);
       setTitle("");
@@ -122,6 +241,10 @@ export function LibraryPage() {
   async function openDetail(paperId: string) {
     try {
       const detail = await papersApi.get(paperId);
+      if (detail.latest_job) {
+        const job = detail.latest_job;
+        setJobsByPaperId((prev) => ({ ...prev, [paperId]: job }));
+      }
       setDetailPaper(detail);
       setDetailOpen(true);
     } catch (err) {
@@ -133,10 +256,23 @@ export function LibraryPage() {
     setReprocessingId(paperId);
     try {
       const updated = await papersApi.reprocess(paperId, forceOcr);
-      showToast(
-        forceOcr ? "Sarvam OCR reprocessing completed." : "Paper reprocessed successfully.",
-        "success"
-      );
+      if (updated.latest_job) {
+        const job = updated.latest_job;
+        setJobsByPaperId((prev) => ({ ...prev, [paperId]: job }));
+      }
+      if (ACTIVE_PAPER_STATUSES.has(updated.status)) {
+        showToast(
+          forceOcr
+            ? "Sarvam OCR reprocessing queued in the background."
+            : "Paper reprocessing queued in the background.",
+          "info"
+        );
+      } else {
+        showToast(
+          forceOcr ? "Sarvam OCR reprocessing completed." : "Paper reprocessed successfully.",
+          "success"
+        );
+      }
       if (detailPaper?.id === paperId) {
         setDetailPaper(updated);
       }
@@ -256,6 +392,7 @@ export function LibraryPage() {
               <option value="all">All Statuses</option>
               <option value="completed">Completed</option>
               <option value="processing">Processing</option>
+              <option value="pending">Queued / Pending</option>
               <option value="failed">Failed</option>
             </select>
           </div>
@@ -292,85 +429,102 @@ export function LibraryPage() {
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {papers.map((p) => (
-            <Card key={p.id} className="flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-base font-semibold text-ink leading-snug line-clamp-2">
-                    {p.title}
-                  </h3>
-                  <StatusBadge status={p.status} />
-                </div>
-                <p className="text-xs text-ink-secondary mt-1">
-                  {p.authors || "Authors unspecified"}
-                  {p.publication_year ? ` • ${p.publication_year}` : ""}
-                  {p.venue ? ` • ${p.venue}` : ""}
-                </p>
-                {p.abstract && (
-                  <p className="text-xs text-ink-muted mt-2.5 line-clamp-3 leading-relaxed">
-                    {p.abstract}
+          {papers.map((p) => {
+            const isActive = ACTIVE_PAPER_STATUSES.has(p.status);
+            const activeJob = jobsByPaperId[p.id];
+            return (
+              <Card key={p.id} className="flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-base font-semibold text-ink leading-snug line-clamp-2">
+                      {p.title}
+                    </h3>
+                    <StatusBadge status={p.status} />
+                  </div>
+                  <p className="text-xs text-ink-secondary mt-1">
+                    {p.authors || "Authors unspecified"}
+                    {p.publication_year ? ` • ${p.publication_year}` : ""}
+                    {p.venue ? ` • ${p.venue}` : ""}
                   </p>
-                )}
-                {p.error_message && (
-                  <p className="text-xs text-red-600 mt-2 bg-red-50 border border-red-100 rounded p-2">
-                    {p.error_message}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-1.5 mt-3">
-                  <Badge tone="brand">{p.language}</Badge>
-                  <Badge>{p.page_count} pages</Badge>
-                  <Badge>{p.chunk_count} chunks</Badge>
-                  <Badge>{formatBytes(p.file_size_bytes)}</Badge>
-                  {p.tags.map((tag) => (
-                    <Badge key={tag} tone="neutral">
-                      #{tag}
-                    </Badge>
-                  ))}
+                  {isActive && (
+                    <div className="mt-2.5 flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-2">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>
+                        {activeJob
+                          ? `${activeJob.job_type.replace("_", " ")} • ${activeJob.status} (${activeJob.progress_pct}%)`
+                          : p.status === "pending"
+                          ? "Queued for background extraction & ONNX indexing..."
+                          : "Processing PDF & generating embeddings..."}
+                      </span>
+                    </div>
+                  )}
+                  {p.abstract && (
+                    <p className="text-xs text-ink-muted mt-2.5 line-clamp-3 leading-relaxed">
+                      {p.abstract}
+                    </p>
+                  )}
+                  {p.error_message && (
+                    <p className="text-xs text-red-600 mt-2 bg-red-50 border border-red-100 rounded p-2">
+                      {p.error_message}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5 mt-3">
+                    <Badge tone="brand">{p.language}</Badge>
+                    <Badge>{p.page_count} pages</Badge>
+                    <Badge>{p.chunk_count} chunks</Badge>
+                    <Badge>{formatBytes(p.file_size_bytes)}</Badge>
+                    {p.tags.map((tag) => (
+                      <Badge key={tag} tone="neutral">
+                        #{tag}
+                      </Badge>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              <div className="pt-3 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-ink-muted">
-                  Added {formatDate(p.created_at)}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openDetail(p.id)}
-                    icon={<Eye className="w-3.5 h-3.5" />}
-                  >
-                    Details
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleReprocess(p.id, false)}
-                    loading={reprocessingId === p.id}
-                    title="Reprocess PDF"
-                    icon={<RefreshCw className="w-3.5 h-3.5" />}
-                  >
-                    Reprocess
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleDownload(p)}
-                    title="Download PDF"
-                    icon={<Download className="w-3.5 h-3.5" />}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setDeleteTarget(p)}
-                    title="Delete paper"
-                    className="text-red-600 hover:bg-red-50"
-                    icon={<Trash2 className="w-3.5 h-3.5" />}
-                  />
+                <div className="pt-3 border-t border-zinc-100 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-ink-muted">
+                    Added {formatDate(p.created_at)}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openDetail(p.id)}
+                      icon={<Eye className="w-3.5 h-3.5" />}
+                    >
+                      Details
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleReprocess(p.id, false)}
+                      loading={reprocessingId === p.id}
+                      disabled={isActive}
+                      title={isActive ? "Processing in progress" : "Reprocess PDF"}
+                      icon={<RefreshCw className="w-3.5 h-3.5" />}
+                    >
+                      Reprocess
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleDownload(p)}
+                      title="Download PDF"
+                      icon={<Download className="w-3.5 h-3.5" />}
+                    />
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setDeleteTarget(p)}
+                      title="Delete paper"
+                      className="text-red-600 hover:bg-red-50"
+                      icon={<Trash2 className="w-3.5 h-3.5" />}
+                    />
+                  </div>
                 </div>
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -502,11 +656,29 @@ export function LibraryPage() {
                 variant="outline"
                 onClick={() => handleReprocess(detailPaper.id, true)}
                 loading={reprocessingId === detailPaper.id}
+                disabled={ACTIVE_PAPER_STATUSES.has(detailPaper.status)}
                 icon={<ScanText className="w-3.5 h-3.5" />}
               >
                 Run Sarvam OCR
               </Button>
             </div>
+
+            {ACTIVE_PAPER_STATUSES.has(detailPaper.status) && (
+              <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>
+                  {jobsByPaperId[detailPaper.id] || detailPaper.latest_job
+                    ? `Job ${(jobsByPaperId[detailPaper.id] || detailPaper.latest_job)!.status} • ${(jobsByPaperId[detailPaper.id] || detailPaper.latest_job)!.progress_pct}%`
+                    : "Processing in background..."}
+                </span>
+              </div>
+            )}
+
+            {detailPaper.error_message && (
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                {detailPaper.error_message}
+              </div>
+            )}
 
             {detailPaper.abstract && (
               <div>

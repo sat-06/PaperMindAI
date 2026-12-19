@@ -126,6 +126,19 @@ class Settings(BaseSettings):
             return (repo_root / candidate).resolve()
         return (backend_dir / candidate).resolve()
 
+    @property
+    def resolved_embedding_model_dir(self) -> Path:
+        """Resolve EMBEDDING_MODEL_DIR relative to backend/ when not absolute."""
+        backend_dir = Path(__file__).resolve().parents[2]
+        raw = self.EMBEDDING_MODEL_DIR.strip()
+        candidate = Path(raw)
+        if candidate.is_absolute():
+            return candidate.resolve()
+        if raw.replace("\\", "/").startswith("backend/"):
+            repo_root = backend_dir.parent
+            return (repo_root / candidate).resolve()
+        return (backend_dir / candidate).resolve()
+
 
 @lru_cache
 def get_settings() -> Settings:

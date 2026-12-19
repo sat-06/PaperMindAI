@@ -17,6 +17,7 @@ from app.schemas.paper import (
     PaperChunkResponse,
     PaperDetailResponse,
     PaperResponse,
+    PaperStatusResponse,
     PaperUpdateRequest,
     ProcessingJobResponse,
 )
@@ -77,23 +78,41 @@ async def upload_paper(
         language=language,
         use_ocr_if_scanned=use_ocr_if_scanned,
     )
-    chunks = list(
-        (
-            await db.execute(
-                select(PaperChunk)
-                .where(PaperChunk.paper_id == paper.id, PaperChunk.user_id == current_user.id)
-                .order_by(PaperChunk.chunk_index.asc())
-                .limit(5)
-            )
-        )
-        .scalars()
-        .all()
-    )
     detail = PaperDetailResponse.model_validate(paper)
-    detail.chunks_preview = [PaperChunkResponse.model_validate(c) for c in chunks]
+    detail.chunks_preview = []
     detail.latest_job = ProcessingJobResponse.model_validate(job)
     detail.download_url = f"/api/papers/{paper.id}/download"
     return detail
+
+
+@router.get("/jobs/{job_id}", response_model=ProcessingJobResponse)
+async def get_processing_job(
+    job_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    job = await paper_service.get_user_job(db, current_user.id, job_id)
+    return ProcessingJobResponse.model_validate(job)
+
+
+@router.get("/{paper_id}/status", response_model=PaperStatusResponse)
+async def get_paper_status(
+    paper_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    paper = await paper_service.get_user_paper(db, current_user.id, paper_id)
+    latest_job = await paper_service.get_latest_job(db, current_user.id, paper.id)
+    return PaperStatusResponse(
+        paper_id=paper.id,
+        status=paper.status,
+        error_message=paper.error_message,
+        page_count=paper.page_count,
+        chunk_count=paper.chunk_count,
+        extraction_method=paper.extraction_method,
+        is_scanned=paper.is_scanned,
+        latest_job=ProcessingJobResponse.model_validate(latest_job) if latest_job else None,
+    )
 
 
 @router.get("/{paper_id}", response_model=PaperDetailResponse)

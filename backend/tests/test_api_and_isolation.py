@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 from pathlib import Path
 
@@ -14,6 +15,19 @@ from sqlalchemy import update
 from app.core.config import get_settings
 from app.models.user import User
 from app.services.storage_service import LocalStorageService
+
+
+async def wait_for_paper_status(client, headers: dict[str, str], paper_id: str, timeout: float = 20.0) -> dict:
+    """Poll /api/papers/{paper_id}/status until completed or failed."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        resp = await client.get(f"/api/papers/{paper_id}/status", headers=headers)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        if data["status"] in ("completed", "failed"):
+            return data
+        await asyncio.sleep(0.1)
+    raise AssertionError(f"Timed out waiting for paper {paper_id} to finish processing")
 
 
 def make_sample_pdf_bytes(title: str, body_paragraphs: list[str]) -> bytes:
@@ -196,11 +210,17 @@ async def test_pdf_upload_onnx_faiss_search_and_user_isolation(client):
     )
     assert up.status_code == 201, up.text
     paper = up.json()
-    assert paper["status"] == "completed"
-    assert paper["page_count"] == 2
-    assert paper["chunk_count"] >= 2
+    assert paper["status"] == "pending"
+    assert paper["latest_job"]["status"] == "queued"
     paper_id = paper["id"]
     assert paper["download_url"] == f"/api/papers/{paper_id}/download"
+
+    status_data = await wait_for_paper_status(client, {"Authorization": f"Bearer {token_a}"}, paper_id)
+    assert status_data["status"] == "completed", status_data
+    assert status_data["page_count"] == 2
+    assert status_data["chunk_count"] >= 2
+    assert status_data["latest_job"]["status"] == "completed"
+    assert status_data["latest_job"]["progress_pct"] == 100
 
     # Download returns valid local PDF bytes
     dl = await client.get(
@@ -220,6 +240,8 @@ async def test_pdf_upload_onnx_faiss_search_and_user_isolation(client):
     assert up_dup.status_code == 201
     dup_id = up_dup.json()["id"]
     assert dup_id != paper_id
+    dup_status = await wait_for_paper_status(client, {"Authorization": f"Bearer {token_a}"}, dup_id)
+    assert dup_status["status"] == "completed"
 
     # User A semantic search finds relevant chunk
     search_a = await client.post(
