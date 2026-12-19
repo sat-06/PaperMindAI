@@ -6,8 +6,10 @@ import { Card, CardHeader } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input } from "../components/ui/Input";
 import { Skeleton } from "../components/ui/Skeleton";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_COMPARISONS, DEMO_PAPERS } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
 import { analysisApi } from "../services/analysis";
+import { ensureVisitorSession } from "../services/auth";
 import { papersApi } from "../services/papers";
 import { reportsApi } from "../services/reports";
 import type { Comparison, Paper } from "../types";
@@ -15,29 +17,44 @@ import { formatDate } from "../utils/format";
 
 export function ComparisonPage() {
   const { showToast } = useToast();
+  const { appMode, backendAvailability } = useAuth();
   const [papers, setPapers] = useState<Paper[]>([]);
   const [comparisons, setComparisons] = useState<Comparison[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [activeComp, setActiveComp] = useState<Comparison | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    Promise.all([
-      papersApi.list({ status: "completed" }),
-      analysisApi.listComparisons(),
-    ])
+    if (isDemoMode) {
+      setPapers(DEMO_PAPERS);
+      setComparisons(DEMO_COMPARISONS);
+      setActiveComp(DEMO_COMPARISONS[0]);
+      setSelectedIds(DEMO_COMPARISONS[0].paper_ids);
+      setLoading(false);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    ensureVisitorSession()
+      .then(() => Promise.all([papersApi.list({ status: "completed" }), analysisApi.listComparisons()]))
       .then(([pList, cList]) => {
         setPapers(pList);
         setComparisons(cList);
-        if (cList.length > 0) setActiveComp(cList[0]);
+        setActiveComp(cList[0] || null);
+        setSelectedIds([]);
       })
       .catch((err) =>
         showToast(err instanceof Error ? err.message : "Failed to load comparisons.", "error")
       )
       .finally(() => setLoading(false));
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   function togglePaper(pid: string) {
     setSelectedIds((prev) =>
@@ -46,12 +63,21 @@ export function ComparisonPage() {
   }
 
   async function handleGenerate() {
+    if (isDemoMode) {
+      showToast("Demo Mode displays a sample comparison. Upload 2+ PDFs in Live Mode to generate new comparisons.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Paper comparison is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     if (selectedIds.length < 2) {
       showToast("Select at least 2 completed papers to compare.", "error");
       return;
     }
     setGenerating(true);
     try {
+      await ensureVisitorSession();
       const comp = await analysisApi.generateComparison({
         title: title.trim() || undefined,
         paper_ids: selectedIds,
@@ -69,6 +95,14 @@ export function ComparisonPage() {
 
   async function handleExport(format: "pdf" | "docx") {
     if (!activeComp) return;
+    if (isDemoMode || activeComp.id.startsWith("demo-")) {
+      showToast("Switch to Live AI Mode to generate & export downloadable PDF/DOCX reports.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Report export is temporarily unavailable while the backend is offline.", "error");
+      return;
+    }
     try {
       const rep = await reportsApi.generate({
         report_type: "comparison",
@@ -89,6 +123,7 @@ export function ComparisonPage() {
   }
 
   async function handleDelete(id: string) {
+    if (isDemoMode || id.startsWith("demo-")) return;
     try {
       await analysisApi.deleteComparison(id);
       const next = comparisons.filter((c) => c.id !== id);
@@ -104,9 +139,14 @@ export function ComparisonPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-          Paper Comparison
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+            Paper Comparison
+          </h1>
+          <Badge tone={isDemoMode ? "brand" : "success"}>
+            {isDemoMode ? "Sample / Demo Data" : "Live Visitor History"}
+          </Badge>
+        </div>
         <p className="text-sm text-ink-secondary mt-1">
           Build structured cross-paper matrices comparing objectives, methodologies, datasets, models, results, limitations, and contributions.
         </p>

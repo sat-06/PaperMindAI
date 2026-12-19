@@ -16,6 +16,7 @@ from app.schemas.auth import (
     TokenResponse,
     UpdateProfileRequest,
     UserResponse,
+    VisitorSessionRequest,
 )
 from app.services.auth_service import auth_service
 
@@ -45,6 +46,22 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
 )
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     user, token = await auth_service.authenticate_user(db, payload)
+    settings = get_settings()
+    return TokenResponse(
+        access_token=token,
+        expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
+        user=UserResponse.model_validate(user),
+    )
+
+
+@router.post(
+    "/visitor",
+    response_model=TokenResponse,
+    dependencies=[Depends(enforce_rate_limit)],
+)
+async def visitor_session(payload: VisitorSessionRequest, db: AsyncSession = Depends(get_db)):
+    """Register or authenticate an isolated anonymous browser visitor session."""
+    user, token = await auth_service.authenticate_or_register_visitor(db, payload)
     settings = get_settings()
     return TokenResponse(
         access_token=token,

@@ -6,7 +6,9 @@ import { build } from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiTsPath = path.resolve(__dirname, "../src/services/api.ts");
+const authTsPath = path.resolve(__dirname, "../src/services/auth.ts");
 const papersTsPath = path.resolve(__dirname, "../src/services/papers.ts");
+const demoDataTsPath = path.resolve(__dirname, "../src/data/demoData.ts");
 
 async function loadModules(baseUrl = "https://api.example.com/") {
   const storage = new Map();
@@ -34,7 +36,12 @@ async function loadModules(baseUrl = "https://api.example.com/") {
 
   const combinedBuild = await build({
     stdin: {
-      contents: `export * from ${JSON.stringify(apiTsPath)}; export { papersApi } from ${JSON.stringify(papersTsPath)};`,
+      contents: `
+        export * from ${JSON.stringify(apiTsPath)};
+        export { authApi, ensureVisitorSession } from ${JSON.stringify(authTsPath)};
+        export { papersApi } from ${JSON.stringify(papersTsPath)};
+        export * from ${JSON.stringify(demoDataTsPath)};
+      `,
       resolveDir: path.dirname(apiTsPath),
       loader: "ts",
     },
@@ -50,20 +57,28 @@ async function loadModules(baseUrl = "https://api.example.com/") {
     `data:text/javascript;base64,${Buffer.from(combinedCode).toString("base64")}`
   );
 
-  return { mod, papersMod: mod, dispatchedEvents };
+  return { mod, papersMod: mod, dispatchedEvents, storage };
 }
 
-test("uses VITE_API_BASE_URL without trailing slash and sends auth header", async () => {
+test("uses VITE_API_BASE_URL, persists consistent visitor ID, and sends X-Visitor-Id + auth header", async () => {
   const { mod } = await loadModules("https://papermindai-backend.example.com///");
   assert.equal(mod.API_BASE_URL, "https://papermindai-backend.example.com");
+
+  const vid1 = mod.getVisitorId();
+  const vid2 = mod.getVisitorId();
+  assert.equal(vid1, vid2);
+  assert.match(vid1, /^[0-9a-f-]{36}$/i);
 
   mod.setAuthToken("jwt-token-123");
   let capturedUrl = "";
   let capturedAuth = "";
+  let capturedVid = "";
 
   globalThis.fetch = async (url, init) => {
     capturedUrl = String(url);
-    capturedAuth = new Headers(init.headers).get("Authorization");
+    const hdrs = new Headers(init.headers);
+    capturedAuth = hdrs.get("Authorization");
+    capturedVid = hdrs.get("X-Visitor-Id");
     return new Response(JSON.stringify({ ok: true }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -74,6 +89,78 @@ test("uses VITE_API_BASE_URL without trailing slash and sends auth header", asyn
   assert.deepEqual(data, { ok: true });
   assert.equal(capturedUrl, "https://papermindai-backend.example.com/api/papers");
   assert.equal(capturedAuth, "Bearer jwt-token-123");
+  assert.equal(capturedVid, vid1);
+});
+
+test("ensureVisitorSession exchanges visitor credentials for JWT once and reuses it", async () => {
+  const { mod } = await loadModules("https://api.example.com");
+  mod.resetBackendHealthCache();
+
+  let visitorAuthCalls = 0;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith("/api/health/ready")) {
+      return new Response(
+        JSON.stringify({ status: "healthy", database_connected: true }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.endsWith("/api/auth/visitor")) {
+      visitorAuthCalls += 1;
+      const body = JSON.parse(init.body);
+      assert.equal(body.visitor_id, mod.getVisitorId());
+      assert.ok(body.visitor_secret.length >= 32);
+      return new Response(
+        JSON.stringify({
+          access_token: "visitor-jwt-xyz",
+          token_type: "bearer",
+          expires_in_minutes: 1440,
+          user: {
+            id: body.visitor_id,
+            email: `visitor-${body.visitor_id}@visitor.papermind.local`,
+            full_name: "Visitor",
+            preferred_language: "en-IN",
+            is_active: true,
+            is_admin: false,
+            created_at: new Date().toISOString(),
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.endsWith("/api/auth/me")) {
+      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer visitor-jwt-xyz");
+      return new Response(
+        JSON.stringify({
+          id: mod.getVisitorId(),
+          email: `visitor-${mod.getVisitorId()}@visitor.papermind.local`,
+          full_name: "Visitor",
+          preferred_language: "en-IN",
+          is_active: true,
+          is_admin: false,
+          created_at: new Date().toISOString(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    throw new Error(`Unexpected URL: ${u}`);
+  };
+
+  const user1 = await mod.ensureVisitorSession();
+  const user2 = await mod.ensureVisitorSession();
+  assert.equal(user1.id, mod.getVisitorId());
+  assert.equal(user2.id, mod.getVisitorId());
+  assert.equal(visitorAuthCalls, 1);
+  assert.equal(mod.getAuthToken(), "visitor-jwt-xyz");
+});
+
+test("bundled demo dataset provides offline papers, summaries, analytics, and local search", async () => {
+  const { mod } = await loadModules("https://api.example.com");
+  assert.ok(mod.DEMO_PAPERS.length >= 3);
+  assert.ok(mod.DEMO_SUMMARIES.length >= 2);
+  assert.equal(mod.DEMO_DASHBOARD_STATS.total_papers, mod.DEMO_PAPERS.length);
+  const hits = mod.searchDemoChunks("IndicTrans2 Devanagari");
+  assert.ok(hits.length >= 1);
 });
 
 test("extracts backend HTTP detail and validation array errors", async () => {

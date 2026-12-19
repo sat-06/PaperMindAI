@@ -22,10 +22,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { StatusBadge } from "../components/ui/Badge";
+import { Badge, StatusBadge } from "../components/ui/Badge";
 import { Card, CardHeader } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { CardSkeleton } from "../components/ui/Skeleton";
+import { DEMO_DASHBOARD_STATS } from "../data/demoData";
 import { useAuth, useToast } from "../hooks/useAuth";
 import { dashboardApi } from "../services/reports";
 import type { DashboardStats } from "../types";
@@ -34,30 +35,42 @@ import { formatDateTime } from "../utils/format";
 const CHART_COLORS = ["#0F766E", "#0D9488", "#B45309", "#DC2626", "#52525B"];
 
 export function DashboardOverview() {
-  const { user } = useAuth();
+  const { appMode, backendAvailability, setAppMode, ensureLiveWorkspace } = useAuth();
   const { showToast } = useToast();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [liveStats, setLiveStats] = useState<DashboardStats | null>(null);
+  const [loadingLive, setLoadingLive] = useState(false);
 
   useEffect(() => {
+    if (appMode !== "live" || backendAvailability !== "online") {
+      return;
+    }
     let active = true;
+    setLoadingLive(true);
     dashboardApi
       .stats()
       .then((data) => {
-        if (active) setStats(data);
+        if (active) setLiveStats(data);
       })
       .catch((err) => {
-        showToast(err instanceof Error ? err.message : "Failed to load dashboard.", "error");
+        if (active) {
+          showToast(
+            err instanceof Error ? err.message : "Failed to load live dashboard stats.",
+            "error"
+          );
+        }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoadingLive(false);
       });
     return () => {
       active = false;
     };
-  }, [showToast]);
+  }, [appMode, backendAvailability, showToast]);
 
-  if (loading) {
+  const isDemoView = appMode === "demo" || (liveStats === null && backendAvailability !== "online");
+  const stats: DashboardStats | null = isDemoView ? DEMO_DASHBOARD_STATS : liveStats;
+
+  if (appMode === "live" && loadingLive && !stats) {
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -76,16 +89,16 @@ export function DashboardOverview() {
 
   const statCards = [
     {
-      label: "Total Papers",
+      label: isDemoView ? "Sample Papers" : "Total Papers",
       value: stats?.total_papers ?? 0,
-      sub: `${stats?.total_chunks ?? 0} indexed passages`,
+      sub: `${stats?.total_chunks ?? 0} ${isDemoView ? "sample" : "indexed"} passages`,
       icon: BookOpen,
       tone: "text-brand-700 bg-brand-50",
     },
     {
-      label: "Processed Papers",
+      label: isDemoView ? "Sample Processed" : "Processed Papers",
       value: stats?.processed_papers ?? 0,
-      sub: "Ready for RAG & search",
+      sub: isDemoView ? "Bundled demo corpus" : "Ready for RAG & search",
       icon: CheckCircle2,
       tone: "text-emerald-700 bg-emerald-50",
     },
@@ -97,7 +110,7 @@ export function DashboardOverview() {
       tone: "text-amberwarm-700 bg-amberwarm-50",
     },
     {
-      label: "Conversations",
+      label: isDemoView ? "Sample Conversations" : "Conversations",
       value: stats?.total_conversations ?? 0,
       sub: `${stats?.total_summaries ?? 0} summaries • ${stats?.total_reports ?? 0} reports`,
       icon: MessageSquareQuote,
@@ -109,16 +122,28 @@ export function DashboardOverview() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-            Welcome back, {user?.full_name.split(" ")[0]}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+              Research Workspace Overview
+            </h1>
+            <Badge tone={isDemoView ? "brand" : "success"}>
+              {isDemoView ? "Sample / Demo Data" : "Live Visitor History"}
+            </Badge>
+          </div>
           <p className="text-sm text-ink-secondary mt-1">
-            Overview of your research library, vector index coverage, and synthesis activity.
+            {isDemoView
+              ? "Exploring bundled sample papers, analytics, and synthesis artifacts. Sample metrics are separate from live visitor uploads."
+              : "Live overview of your isolated browser visitor library, vector index coverage, and AI synthesis history."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
             to="/dashboard/library"
+            onClick={() => {
+              if (backendAvailability === "online" && appMode === "demo") {
+                setAppMode("live");
+              }
+            }}
             className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors"
           >
             <UploadCloud className="w-4 h-4" />
@@ -132,6 +157,21 @@ export function DashboardOverview() {
           </Link>
         </div>
       </div>
+
+      {appMode === "live" && backendAvailability !== "online" && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
+          <span>
+            Live AI backend is currently {backendAvailability === "unavailable" ? "unavailable" : "waking up"}. Showing bundled sample overview so you can keep exploring.
+          </span>
+          <button
+            type="button"
+            onClick={() => ensureLiveWorkspace()}
+            className="font-semibold underline hover:text-amber-950"
+          >
+            Retry Live Sync
+          </button>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -166,7 +206,9 @@ export function DashboardOverview() {
             </div>
             <div>
               <p className="text-sm font-semibold text-ink">Generate Summary</p>
-              <p className="text-xs text-ink-muted">{stats?.total_summaries ?? 0} saved</p>
+              <p className="text-xs text-ink-muted">
+                {stats?.total_summaries ?? 0} {isDemoView ? "sample" : "saved"}
+              </p>
             </div>
           </div>
           <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-brand-700" />
@@ -182,7 +224,9 @@ export function DashboardOverview() {
             </div>
             <div>
               <p className="text-sm font-semibold text-ink">Compare Papers</p>
-              <p className="text-xs text-ink-muted">{stats?.total_comparisons ?? 0} matrices</p>
+              <p className="text-xs text-ink-muted">
+                {stats?.total_comparisons ?? 0} {isDemoView ? "sample" : "matrices"}
+              </p>
             </div>
           </div>
           <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-brand-700" />
@@ -198,7 +242,9 @@ export function DashboardOverview() {
             </div>
             <div>
               <p className="text-sm font-semibold text-ink">Find Research Gaps</p>
-              <p className="text-xs text-ink-muted">{stats?.total_gap_analyses ?? 0} analyses</p>
+              <p className="text-xs text-ink-muted">
+                {stats?.total_gap_analyses ?? 0} {isDemoView ? "sample" : "analyses"}
+              </p>
             </div>
           </div>
           <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-brand-700" />
@@ -209,8 +255,12 @@ export function DashboardOverview() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader
-            title="Research Artifact Activity"
-            subtitle="Outputs created across your workspace"
+            title={isDemoView ? "Sample Artifact Activity" : "Research Artifact Activity"}
+            subtitle={
+              isDemoView
+                ? "Demonstration dataset breakdown (sample data)"
+                : "Outputs created in your visitor workspace"
+            }
           />
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
@@ -241,8 +291,12 @@ export function DashboardOverview() {
 
         <Card>
           <CardHeader
-            title="Library Processing Status"
-            subtitle="Breakdown of uploaded documents by ingestion state"
+            title={isDemoView ? "Sample Library Status" : "Library Processing Status"}
+            subtitle={
+              isDemoView
+                ? "Sample demonstration documents by state"
+                : "Breakdown of uploaded documents by ingestion state"
+            }
           />
           {stats && stats.papers_by_status.length > 0 ? (
             <div className="h-56 flex items-center">
@@ -288,7 +342,7 @@ export function DashboardOverview() {
             <EmptyState
               icon={<BookOpen className="w-5 h-5" />}
               title="No papers uploaded yet"
-              description="Upload your first PDF paper in the Research Library to view status analytics."
+              description="Upload your first PDF paper in the Research Library to view live status analytics."
             />
           )}
         </Card>
@@ -298,8 +352,12 @@ export function DashboardOverview() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader
-            title="Recent Uploads"
-            subtitle="Latest papers added to your library"
+            title={isDemoView ? "Sample Research Papers" : "Recent Uploads"}
+            subtitle={
+              isDemoView
+                ? "Demonstration papers available offline"
+                : "Latest papers added to your visitor library"
+            }
             action={
               <Link to="/dashboard/library" className="text-xs font-medium text-brand-700 hover:underline">
                 View all
@@ -321,14 +379,18 @@ export function DashboardOverview() {
               ))}
             </div>
           ) : (
-            <p className="text-xs text-ink-muted py-4">No recent uploads.</p>
+            <p className="text-xs text-ink-muted py-4">No recent uploads in your live workspace.</p>
           )}
         </Card>
 
         <Card>
           <CardHeader
-            title="Processing Activity"
-            subtitle="Recent PDF extraction, OCR, and indexing jobs"
+            title={isDemoView ? "Sample Processing Activity" : "Processing Activity"}
+            subtitle={
+              isDemoView
+                ? "Example PDF extraction, OCR, and indexing jobs"
+                : "Recent PDF extraction, OCR, and indexing jobs"
+            }
           />
           {stats && stats.recent_jobs.length > 0 ? (
             <div className="divide-y divide-zinc-100">

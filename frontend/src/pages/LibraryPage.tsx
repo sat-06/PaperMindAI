@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
   Eye,
@@ -18,7 +18,9 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Input } from "../components/ui/Input";
 import { Modal } from "../components/ui/Modal";
 import { CardSkeleton } from "../components/ui/Skeleton";
-import { useToast, useAuth } from "../hooks/useAuth";
+import { DEMO_PAPERS, DEMO_PAPER_DETAILS } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
+import { ensureVisitorSession } from "../services/auth";
 import { papersApi } from "../services/papers";
 import type { Paper, PaperDetail, ProcessingJob } from "../types";
 import { formatBytes, formatDate } from "../utils/format";
@@ -28,9 +30,9 @@ const ACTIVE_PAPER_STATUSES = new Set(["pending", "queued", "processing"]);
 
 export function LibraryPage() {
   const { showToast } = useToast();
-  const { backendStatus } = useAuth();
-  const [papers, setPapers] = useState<Paper[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { appMode, setAppMode, backendAvailability, backendStatus } = useAuth();
+  const [livePapers, setLivePapers] = useState<Paper[]>([]);
+  const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("created_at");
@@ -58,35 +60,61 @@ export function LibraryPage() {
   const detailPaperRef = useRef<PaperDetail | null>(null);
   detailPaperRef.current = detailPaper;
 
-  const fetchPapers = useCallback(async () => {
+  const isDemoMode = appMode === "demo";
+
+  const fetchLivePapers = useCallback(async () => {
+    if (isDemoMode || backendAvailability !== "online") {
+      return;
+    }
     setLoading(true);
     try {
+      await ensureVisitorSession();
       const list = await papersApi.list({
         search: search.trim() || undefined,
         status: statusFilter,
         sort_by: sortBy,
         sort_dir: sortBy === "title" ? "asc" : "desc",
       });
-      setPapers(list);
+      setLivePapers(list);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load papers.", "error");
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, sortBy, showToast]);
+  }, [isDemoMode, backendAvailability, search, statusFilter, sortBy, showToast]);
 
   useEffect(() => {
-    fetchPapers();
-  }, [fetchPapers]);
+    fetchLivePapers();
+  }, [fetchLivePapers]);
 
-  const activePaperIdsKey = papers
+  const filteredDemoPapers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = DEMO_PAPERS.filter((p) => {
+      if (statusFilter !== "all" && p.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        (p.authors || "").toLowerCase().includes(q) ||
+        (p.abstract || "").toLowerCase().includes(q)
+      );
+    });
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "title") return a.title.localeCompare(b.title);
+      if (sortBy === "page_count") return b.page_count - a.page_count;
+      return b.created_at.localeCompare(a.created_at);
+    });
+  }, [search, statusFilter, sortBy]);
+
+  const papers = isDemoMode ? filteredDemoPapers : livePapers;
+
+  const activePaperIdsKey = livePapers
     .filter((p) => ACTIVE_PAPER_STATUSES.has(p.status))
     .map((p) => p.id)
     .sort()
     .join(",");
 
   useEffect(() => {
-    if (!activePaperIdsKey) return;
+    if (isDemoMode || !activePaperIdsKey || backendAvailability !== "online") return;
     const activeIds = activePaperIdsKey.split(",");
     let cancelled = false;
 
@@ -106,7 +134,7 @@ export function LibraryPage() {
           setJobsByPaperId((prev) => ({ ...prev, [statusInfo.paper_id]: job }));
         }
 
-        setPapers((prev) =>
+        setLivePapers((prev) =>
           prev.map((p) =>
             p.id === statusInfo.paper_id
               ? {
@@ -135,10 +163,7 @@ export function LibraryPage() {
           }
         } else if (statusInfo.status === "failed") {
           shouldRefreshList = true;
-          showToast(
-            statusInfo.error_message || "Paper processing failed.",
-            "error"
-          );
+          showToast(statusInfo.error_message || "Paper processing failed.", "error");
           if (detailPaperRef.current?.id === statusInfo.paper_id) {
             papersApi
               .get(statusInfo.paper_id)
@@ -159,7 +184,7 @@ export function LibraryPage() {
             sort_dir: sortBy === "title" ? "asc" : "desc",
           })
           .then((list) => {
-            if (!cancelled) setPapers(list);
+            if (!cancelled) setLivePapers(list);
           })
           .catch(() => {});
       }
@@ -170,7 +195,7 @@ export function LibraryPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activePaperIdsKey, search, statusFilter, sortBy, showToast]);
+  }, [isDemoMode, activePaperIdsKey, backendAvailability, search, statusFilter, sortBy, showToast]);
 
   function handleFilePicked(file: File | null) {
     if (!file) return;
@@ -199,8 +224,17 @@ export function LibraryPage() {
       showToast("Please select a PDF file.", "error");
       return;
     }
+    if (backendAvailability === "unavailable") {
+      showToast(
+        "AI processing is temporarily unavailable while the backend is offline. Click Wake Backend first.",
+        "error"
+      );
+      return;
+    }
+
     setUploading(true);
     try {
+      await ensureVisitorSession();
       const fd = new FormData();
       fd.append("file", selectedFile);
       if (title.trim()) fd.append("title", title.trim());
@@ -212,6 +246,8 @@ export function LibraryPage() {
       fd.append("use_ocr_if_scanned", String(useOcr));
 
       const uploaded = await papersApi.upload(fd);
+      setAppMode("live");
+      setLivePapers((prev) => [uploaded, ...prev]);
       if (uploaded.latest_job) {
         const job = uploaded.latest_job;
         setJobsByPaperId((prev) => ({ ...prev, [uploaded.id]: job }));
@@ -231,7 +267,6 @@ export function LibraryPage() {
       setYear("");
       setVenue("");
       setTags("");
-      fetchPapers();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Upload failed.", "error");
     } finally {
@@ -240,6 +275,14 @@ export function LibraryPage() {
   }
 
   async function openDetail(paperId: string) {
+    if (isDemoMode || paperId.startsWith("demo-")) {
+      const demo = DEMO_PAPER_DETAILS[paperId];
+      if (demo) {
+        setDetailPaper(demo);
+        setDetailOpen(true);
+      }
+      return;
+    }
     try {
       const detail = await papersApi.get(paperId);
       if (detail.latest_job) {
@@ -254,6 +297,14 @@ export function LibraryPage() {
   }
 
   async function handleReprocess(paperId: string, forceOcr: boolean) {
+    if (isDemoMode || paperId.startsWith("demo-")) {
+      showToast("Switch to Live AI Mode and upload a PDF to run live reprocessing or OCR.", "info");
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("AI processing is temporarily unavailable while backend is offline.", "error");
+      return;
+    }
     setReprocessingId(paperId);
     try {
       const updated = await papersApi.reprocess(paperId, forceOcr);
@@ -261,23 +312,16 @@ export function LibraryPage() {
         const job = updated.latest_job;
         setJobsByPaperId((prev) => ({ ...prev, [paperId]: job }));
       }
-      if (ACTIVE_PAPER_STATUSES.has(updated.status)) {
-        showToast(
-          forceOcr
-            ? "Sarvam OCR reprocessing queued in the background."
-            : "Paper reprocessing queued in the background.",
-          "info"
-        );
-      } else {
-        showToast(
-          forceOcr ? "Sarvam OCR reprocessing completed." : "Paper reprocessed successfully.",
-          "success"
-        );
-      }
+      showToast(
+        forceOcr
+          ? "Sarvam OCR reprocessing queued in the background."
+          : "Paper reprocessing queued in the background.",
+        "info"
+      );
       if (detailPaper?.id === paperId) {
         setDetailPaper(updated);
       }
-      fetchPapers();
+      fetchLivePapers();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Reprocessing failed.", "error");
     } finally {
@@ -286,6 +330,10 @@ export function LibraryPage() {
   }
 
   async function handleDownload(paper: Paper) {
+    if (isDemoMode || paper.id.startsWith("demo-")) {
+      showToast("Sample demo paper — upload your own PDF in Live Mode to download stored files.", "info");
+      return;
+    }
     try {
       const blob = await papersApi.downloadBlob(paper.id);
       const url = URL.createObjectURL(blob);
@@ -301,13 +349,17 @@ export function LibraryPage() {
 
   async function confirmDelete() {
     if (!deleteTarget) return;
+    if (isDemoMode || deleteTarget.id.startsWith("demo-")) {
+      setDeleteTarget(null);
+      return;
+    }
     setDeleting(true);
     try {
       await papersApi.delete(deleteTarget.id);
-      showToast("Paper deleted from library and storage.", "success");
+      showToast("Paper deleted from visitor library and storage.", "success");
       setDeleteTarget(null);
       if (detailPaper?.id === deleteTarget.id) setDetailOpen(false);
-      fetchPapers();
+      fetchLivePapers();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Delete failed.", "error");
     } finally {
@@ -319,11 +371,18 @@ export function LibraryPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-            Research Library
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+              Research Library
+            </h1>
+            <Badge tone={isDemoMode ? "brand" : "success"}>
+              {isDemoMode ? "Sample / Demo Corpus" : "Live Visitor Library"}
+            </Badge>
+          </div>
           <p className="text-sm text-ink-secondary mt-1">
-            Upload digital or scanned academic PDFs, inspect extracted chunks, and manage your corpus.
+            {isDemoMode
+              ? "Browse sample academic papers offline, or upload a real PDF when the backend is online."
+              : "Upload digital or scanned academic PDFs, inspect extracted chunks, and manage your isolated visitor corpus."}
           </p>
         </div>
         <Button
@@ -420,8 +479,12 @@ export function LibraryPage() {
       ) : papers.length === 0 ? (
         <EmptyState
           icon={<FileText className="w-5 h-5" />}
-          title="No research papers match your view"
-          description="Upload a PDF to start extracting passages, generating embeddings, and building your cited research library."
+          title={
+            isDemoMode
+              ? "No sample papers match your filter"
+              : "No papers in your live visitor library yet"
+          }
+          description="Upload a PDF to start extracting passages, generating ONNX embeddings, and building your isolated research library."
           action={
             <Button onClick={() => setUploadOpen(true)} icon={<UploadCloud className="w-4 h-4" />}>
               Upload First Paper
@@ -433,6 +496,7 @@ export function LibraryPage() {
           {papers.map((p) => {
             const isActive = ACTIVE_PAPER_STATUSES.has(p.status);
             const activeJob = jobsByPaperId[p.id];
+            const isSample = p.id.startsWith("demo-");
             return (
               <Card key={p.id} className="flex flex-col justify-between gap-4">
                 <div>
@@ -440,7 +504,10 @@ export function LibraryPage() {
                     <h3 className="text-base font-semibold text-ink leading-snug line-clamp-2">
                       {p.title}
                     </h3>
-                    <StatusBadge status={p.status} />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isSample && <Badge tone="brand">Sample</Badge>}
+                      <StatusBadge status={p.status} />
+                    </div>
                   </div>
                   <p className="text-xs text-ink-secondary mt-1">
                     {p.authors || "Authors unspecified"}
@@ -495,32 +562,36 @@ export function LibraryPage() {
                     >
                       Details
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleReprocess(p.id, false)}
-                      loading={reprocessingId === p.id}
-                      disabled={isActive}
-                      title={isActive ? "Processing in progress" : "Reprocess PDF"}
-                      icon={<RefreshCw className="w-3.5 h-3.5" />}
-                    >
-                      Reprocess
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleDownload(p)}
-                      title="Download PDF"
-                      icon={<Download className="w-3.5 h-3.5" />}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setDeleteTarget(p)}
-                      title="Delete paper"
-                      className="text-red-600 hover:bg-red-50"
-                      icon={<Trash2 className="w-3.5 h-3.5" />}
-                    />
+                    {!isSample && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleReprocess(p.id, false)}
+                          loading={reprocessingId === p.id}
+                          disabled={isActive}
+                          title={isActive ? "Processing in progress" : "Reprocess PDF"}
+                          icon={<RefreshCw className="w-3.5 h-3.5" />}
+                        >
+                          Reprocess
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleDownload(p)}
+                          title="Download PDF"
+                          icon={<Download className="w-3.5 h-3.5" />}
+                        />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setDeleteTarget(p)}
+                          title="Delete paper"
+                          className="text-red-600 hover:bg-red-50"
+                          icon={<Trash2 className="w-3.5 h-3.5" />}
+                        />
+                      </>
+                    )}
                   </div>
                 </div>
               </Card>
@@ -533,10 +604,16 @@ export function LibraryPage() {
       <Modal
         open={uploadOpen}
         title="Upload Research Paper"
-        subtitle="PDFs are streamed safely to object storage and indexed with 384-d ONNX vectors."
+        subtitle="PDFs are streamed safely to backend storage and indexed with 384-d ONNX vectors."
         onClose={() => setUploadOpen(false)}
       >
         <form onSubmit={handleUpload} className="space-y-4">
+          {backendAvailability === "unavailable" && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              Live AI backend is currently unavailable or sleeping. Wake the backend from the top bar before uploading.
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-medium text-ink-secondary mb-1.5">
               PDF File
@@ -656,20 +733,25 @@ export function LibraryPage() {
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2">
+                {detailPaper.id.startsWith("demo-") && (
+                  <Badge tone="brand">Sample / Demo Paper</Badge>
+                )}
                 <StatusBadge status={detailPaper.status} />
                 <Badge tone="brand">{detailPaper.language}</Badge>
                 {detailPaper.is_scanned && <Badge tone="warning">Scanned PDF</Badge>}
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => handleReprocess(detailPaper.id, true)}
-                loading={reprocessingId === detailPaper.id}
-                disabled={ACTIVE_PAPER_STATUSES.has(detailPaper.status)}
-                icon={<ScanText className="w-3.5 h-3.5" />}
-              >
-                Run Sarvam OCR
-              </Button>
+              {!detailPaper.id.startsWith("demo-") && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleReprocess(detailPaper.id, true)}
+                  loading={reprocessingId === detailPaper.id}
+                  disabled={ACTIVE_PAPER_STATUSES.has(detailPaper.status)}
+                  icon={<ScanText className="w-3.5 h-3.5" />}
+                >
+                  Run Sarvam OCR
+                </Button>
+              )}
             </div>
 
             {ACTIVE_PAPER_STATUSES.has(detailPaper.status) && (

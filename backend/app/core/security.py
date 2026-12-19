@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+import uuid
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,6 +78,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_visitor_id: str | None = Header(default=None, alias="X-Visitor-Id"),
     db: AsyncSession = Depends(get_db),
 ):
     """Resolve and return the authenticated active User ORM object."""
@@ -91,6 +93,26 @@ async def get_current_user(
 
     payload = decode_access_token(credentials.credentials)
     user_id = payload["sub"]
+
+    if x_visitor_id is not None and x_visitor_id.strip():
+        try:
+            normalized_header_vid = str(uuid.UUID(x_visitor_id.strip()))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid X-Visitor-Id header format.",
+            ) from exc
+        token_vid = payload.get("visitor_id")
+        if token_vid and token_vid != normalized_header_vid:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Visitor identity mismatch.",
+            )
+        if not token_vid and user_id != normalized_header_vid:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Visitor identity mismatch.",
+            )
 
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()

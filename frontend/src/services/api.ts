@@ -2,6 +2,8 @@ const RAW_BASE = import.meta.env.VITE_API_BASE_URL || "";
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, "");
 
 const TOKEN_STORAGE_KEY = "indicresearchmind_token";
+const VISITOR_ID_STORAGE_KEY = "papermind_visitor_id";
+const VISITOR_SECRET_STORAGE_KEY = "papermind_visitor_secret";
 
 export const TIMEOUTS = {
   HEALTH_CHECK: 8_000,
@@ -62,6 +64,64 @@ export function resetBackendHealthCache(): void {
   lastHealthyAt = 0;
   activeWakePromise = null;
   setBackendStatus("idle", "");
+}
+
+function generateUuidV4(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function generateRandomSecret(): string {
+  const bytes = new Uint8Array(32);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function getOrCreateVisitorIdentity(): {
+  visitorId: string;
+  visitorSecret: string;
+} {
+  let visitorId = localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+  let visitorSecret = localStorage.getItem(VISITOR_SECRET_STORAGE_KEY);
+
+  if (!visitorId || visitorId.length < 32) {
+    visitorId = generateUuidV4();
+    localStorage.setItem(VISITOR_ID_STORAGE_KEY, visitorId);
+  }
+  if (!visitorSecret || visitorSecret.length < 32) {
+    visitorSecret = generateRandomSecret();
+    localStorage.setItem(VISITOR_SECRET_STORAGE_KEY, visitorSecret);
+  }
+  return { visitorId, visitorSecret };
+}
+
+export function getVisitorId(): string {
+  return getOrCreateVisitorIdentity().visitorId;
+}
+
+export function resetVisitorIdentity(): {
+  visitorId: string;
+  visitorSecret: string;
+} {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(VISITOR_ID_STORAGE_KEY);
+  localStorage.removeItem(VISITOR_SECRET_STORAGE_KEY);
+  return getOrCreateVisitorIdentity();
 }
 
 export interface ApiRequestOptions extends RequestInit {
@@ -137,7 +197,7 @@ function formatBackendErrorDetail(data: unknown, status: number): string {
   }
 
   if (status === 401) {
-    return "Your session has expired. Please sign in again.";
+    return "Your visitor session expired and will refresh automatically.";
   }
   if (status === 413) {
     return "Uploaded file exceeds the maximum allowed size.";
@@ -249,7 +309,9 @@ async function fetchWithTimeout(
   }
 }
 
-async function probeBackendReadiness(timeoutMs: number): Promise<boolean> {
+export async function probeBackendReadiness(
+  timeoutMs: number = TIMEOUTS.HEALTH_CHECK
+): Promise<boolean> {
   try {
     let response = await fetchWithTimeout(
       `${API_BASE_URL}/api/health/ready`,
@@ -264,6 +326,7 @@ async function probeBackendReadiness(timeoutMs: number): Promise<boolean> {
       );
     }
     if (!response.ok) {
+      setBackendStatus("error", "Backend temporarily unavailable");
       return false;
     }
     try {
@@ -272,22 +335,26 @@ async function probeBackendReadiness(timeoutMs: number): Promise<boolean> {
         database_connected?: boolean;
       };
       if (payload?.database_connected === false || payload?.status === "degraded") {
+        setBackendStatus("error", "Backend temporarily unavailable");
         return false;
       }
     } catch {
       // Non-JSON 200 response still indicates server is reachable
     }
+    lastHealthyAt = Date.now();
+    setBackendStatus("ready", "");
     return true;
   } catch (err) {
     if (err instanceof ApiError && err.isAborted) {
       throw err;
     }
+    setBackendStatus("error", "Backend temporarily unavailable");
     return false;
   }
 }
 
 /**
- * Verify backend readiness before essential API calls, waking sleeping Render Free
+ * Verify backend readiness before live AI operations, waking sleeping Render Free
  * instances with controlled exponential backoff up to maxWaitMs.
  */
 export async function ensureBackendReady(options?: {
@@ -341,11 +408,11 @@ export async function ensureBackendReady(options?: {
       if (remaining <= 0) {
         setBackendStatus(
           "error",
-          "Backend is taking longer than expected. Please retry in a few seconds."
+          "Backend temporarily unavailable — taking longer than expected."
         );
         throw new ApiError(
           0,
-          "Backend is taking longer than expected and did not wake up in time. Please try again shortly.",
+          "Backend is taking longer than expected and is temporarily unavailable. Demo mode remains active.",
           { isNetworkError: true, isTimeout: true }
         );
       }
@@ -374,11 +441,11 @@ export async function ensureBackendReady(options?: {
       if (postProbeRemaining <= 0) {
         setBackendStatus(
           "error",
-          "Backend is taking longer than expected. Please retry in a few seconds."
+          "Backend temporarily unavailable — taking longer than expected."
         );
         throw new ApiError(
           0,
-          "Backend is taking longer than expected and did not wake up in time. Please try again shortly.",
+          "Backend is taking longer than expected and is temporarily unavailable. Demo mode remains active.",
           { isNetworkError: true, isTimeout: true }
         );
       }
@@ -469,11 +536,13 @@ export async function apiRequest<T>(
   const allowRetry = isIdempotent && (retryOnColdStart ?? true);
 
   const token = getAuthToken();
+  const { visitorId } = getOrCreateVisitorIdentity();
   const headers = new Headers(fetchOptions.headers || {});
 
   if (!(fetchOptions.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  headers.set("X-Visitor-Id", visitorId);
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -528,7 +597,9 @@ export async function apiDownloadBlob(
   const allowRetry = IDEMPOTENT_METHODS.has(method) && retryOnColdStart;
 
   const token = getAuthToken();
+  const { visitorId } = getOrCreateVisitorIdentity();
   const headers = new Headers(fetchOptions.headers || {});
+  headers.set("X-Visitor-Id", visitorId);
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }

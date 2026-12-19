@@ -13,7 +13,9 @@ import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
-import { useToast } from "../hooks/useAuth";
+import { DEMO_CONVERSATIONS, DEMO_CONVERSATION_DETAILS, DEMO_PAPERS } from "../data/demoData";
+import { useAuth, useToast } from "../hooks/useAuth";
+import { ensureVisitorSession } from "../services/auth";
 import { chatApi } from "../services/chat";
 import { papersApi } from "../services/papers";
 import type { Conversation, ConversationDetail, Paper } from "../types";
@@ -21,21 +23,35 @@ import { formatDateTime } from "../utils/format";
 
 export function ChatPage() {
   const { showToast } = useToast();
+  const { appMode, backendAvailability, ensureLiveWorkspace } = useAuth();
   const [papers, setPapers] = useState<Paper[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConv, setActiveConv] = useState<ConversationDetail | null>(null);
   const [selectedPaperIds, setSelectedPaperIds] = useState<string[]>([]);
   const [question, setQuestion] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
 
+  const isDemoMode = appMode === "demo";
+
   useEffect(() => {
-    Promise.all([
-      papersApi.list({ status: "completed" }),
-      chatApi.listConversations(),
-    ])
+    if (isDemoMode) {
+      setPapers(DEMO_PAPERS);
+      setConversations(DEMO_CONVERSATIONS);
+      setActiveConv(DEMO_CONVERSATION_DETAILS["demo-conv-1"]);
+      setSelectedPaperIds(DEMO_CONVERSATION_DETAILS["demo-conv-1"].paper_ids);
+      setLoading(false);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    ensureVisitorSession()
+      .then(() => Promise.all([papersApi.list({ status: "completed" }), chatApi.listConversations()]))
       .then(async ([pList, cList]) => {
         setPapers(pList);
         setConversations(cList);
@@ -43,15 +59,26 @@ export function ChatPage() {
           const detail = await chatApi.getConversation(cList[0].id);
           setActiveConv(detail);
           setSelectedPaperIds(detail.paper_ids);
+        } else {
+          setActiveConv(null);
+          setSelectedPaperIds([]);
         }
       })
       .catch((err) => {
         showToast(err instanceof Error ? err.message : "Failed to load assistant.", "error");
       })
       .finally(() => setLoading(false));
-  }, [showToast]);
+  }, [isDemoMode, backendAvailability, showToast]);
 
   async function selectConversation(convId: string) {
+    if (isDemoMode || convId.startsWith("demo-")) {
+      const demo = DEMO_CONVERSATION_DETAILS[convId];
+      if (demo) {
+        setActiveConv(demo);
+        setSelectedPaperIds(demo.paper_ids);
+      }
+      return;
+    }
     try {
       const detail = await chatApi.getConversation(convId);
       setActiveConv(detail);
@@ -62,7 +89,17 @@ export function ChatPage() {
   }
 
   async function createNewConversation(paperIds: string[]) {
+    if (isDemoMode) {
+      showToast("Switch to Live AI Mode and upload a PDF to start live RAG chats.", "info");
+      setNewModalOpen(false);
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast("Live AI processing is temporarily unavailable while backend is offline.", "error");
+      return;
+    }
     try {
+      await ensureVisitorSession();
       const created = await chatApi.createConversation({
         title: "New Research Session",
         paper_ids: paperIds,
@@ -78,6 +115,7 @@ export function ChatPage() {
   }
 
   async function handleDeleteConversation(convId: string) {
+    if (isDemoMode || convId.startsWith("demo-")) return;
     try {
       await chatApi.deleteConversation(convId);
       const remaining = conversations.filter((c) => c.id !== convId);
@@ -99,18 +137,34 @@ export function ChatPage() {
     const q = (promptText ?? question).trim();
     if (!q) return;
 
-    let convId = activeConv?.id;
-    if (!convId) {
-      const created = await chatApi.createConversation({
-        title: q.slice(0, 70),
-        paper_ids: selectedPaperIds,
-      });
-      setConversations((prev) => [created, ...prev]);
-      convId = created.id;
+    if (isDemoMode) {
+      showToast(
+        "Demo Mode shows sample Q&A. Switch to Live AI Mode with your uploaded PDFs to run live RAG queries.",
+        "info"
+      );
+      return;
+    }
+    if (backendAvailability !== "online") {
+      showToast(
+        "AI chat is temporarily unavailable while the backend is sleeping or offline.",
+        "error"
+      );
+      return;
     }
 
     setSending(true);
     try {
+      await ensureVisitorSession();
+      let convId = activeConv?.id;
+      if (!convId) {
+        const created = await chatApi.createConversation({
+          title: q.slice(0, 70),
+          paper_ids: selectedPaperIds,
+        });
+        setConversations((prev) => [created, ...prev]);
+        convId = created.id;
+      }
+
       await chatApi.sendMessage(convId, {
         question: q,
         paper_ids: selectedPaperIds.length > 0 ? selectedPaperIds : undefined,
@@ -154,19 +208,33 @@ export function ChatPage() {
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
-            AI Research Assistant
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-ink">
+              AI Research Assistant
+            </h1>
+            <Badge tone={isDemoMode ? "brand" : "success"}>
+              {isDemoMode ? "Sample / Demo Session" : "Live Visitor RAG"}
+            </Badge>
+          </div>
           <p className="text-sm text-ink-secondary mt-1">
-            Ask research questions grounded exclusively in your uploaded papers with verified page citations.
+            {isDemoMode
+              ? "Inspect sample page-cited Q&A below, or switch to Live AI Mode to ask questions on your uploaded papers."
+              : "Ask research questions grounded exclusively in your uploaded papers with verified page citations."}
           </p>
         </div>
-        <Button
-          onClick={() => setNewModalOpen(true)}
-          icon={<MessageSquarePlus className="w-4 h-4" />}
-        >
-          New Conversation
-        </Button>
+        <div className="flex items-center gap-2">
+          {isDemoMode && (
+            <Button variant="outline" onClick={() => ensureLiveWorkspace()}>
+              Use Live AI
+            </Button>
+          )}
+          <Button
+            onClick={() => setNewModalOpen(true)}
+            icon={<MessageSquarePlus className="w-4 h-4" />}
+          >
+            New Conversation
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
