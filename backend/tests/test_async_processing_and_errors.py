@@ -262,3 +262,65 @@ async def test_onnx_embedding_generation():
     query_vec = await embedding_service.embed_query("ONNX CPU transformer embeddings")
     assert query_vec.shape == (384,)
     assert np.isclose(np.linalg.norm(query_vec), 1.0, atol=1e-4)
+
+
+@pytest.mark.asyncio
+async def test_lightweight_liveness_and_readiness_endpoints(client, monkeypatch):
+    # /api/health/live responds immediately without touching DB or loading ONNX
+    live = await client.get("/api/health/live")
+    assert live.status_code == 200
+    live_data = live.json()
+    assert live_data["status"] == "ok"
+    assert "timestamp" in live_data
+
+    # /api/health/ready verifies DB connectivity
+    ready = await client.get("/api/health/ready")
+    assert ready.status_code == 200
+    ready_data = ready.json()
+    assert ready_data["status"] == "healthy"
+    assert ready_data["database_connected"] is True
+
+    # Simulate DB failure -> /api/health/ready returns 503 degraded
+    from app.core.database import get_db
+    from app.main import app
+
+    class BrokenSession:
+        async def execute(self, *_args, **_kwargs):
+            raise RuntimeError("DB unreachable")
+
+    prev_override = app.dependency_overrides.get(get_db)
+
+    async def broken_db():
+        yield BrokenSession()
+
+    app.dependency_overrides[get_db] = broken_db
+    try:
+        degraded = await client.get("/api/health/ready")
+        assert degraded.status_code == 503
+        assert degraded.json()["status"] == "degraded"
+        assert degraded.json()["database_connected"] is False
+    finally:
+        if prev_override is not None:
+            app.dependency_overrides[get_db] = prev_override
+        else:
+            app.dependency_overrides.pop(get_db, None)
+
+
+def test_lazy_startup_imports_without_heavy_libs():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    code = (
+        "import os, sys; "
+        "os.environ['ENVIRONMENT']='test'; "
+        f"sys.path.insert(0, {str(backend_dir)!r}); "
+        "import app.main; "
+        "from app.services.embedding_service import embedding_service; "
+        "heavy = [m for m in ('numpy','onnxruntime','tokenizers','faiss','pypdf','reportlab','docx','alembic','sarvamai') if m in sys.modules]; "
+        "assert not heavy, f'Unexpected heavy startup imports: {heavy}'; "
+        "assert embedding_service.is_loaded is False"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"

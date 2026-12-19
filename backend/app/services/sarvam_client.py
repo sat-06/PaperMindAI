@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
-from sarvamai import AsyncSarvamAI, SarvamAI
 
 from app.core.config import get_settings
+
+if TYPE_CHECKING:
+    from sarvamai import AsyncSarvamAI, SarvamAI
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,8 @@ class SarvamServiceClient:
         return key
 
     def get_sync_client(self) -> SarvamAI:
+        from sarvamai import SarvamAI
+
         settings = get_settings()
         return SarvamAI(
             api_subscription_key=self._require_api_key(),
@@ -37,6 +41,8 @@ class SarvamServiceClient:
         )
 
     def get_async_client(self) -> AsyncSarvamAI:
+        from sarvamai import AsyncSarvamAI
+
         settings = get_settings()
         return AsyncSarvamAI(
             api_subscription_key=self._require_api_key(),

@@ -1,4 +1,4 @@
-import { apiRequest } from "./api";
+import { apiRequest, TIMEOUTS } from "./api";
 import type { ChatMessage, Conversation, ConversationDetail } from "../types";
 
 export const chatApi = {
@@ -23,6 +23,7 @@ export const chatApi = {
       {
         method: "POST",
         body: JSON.stringify(payload),
+        timeoutMs: TIMEOUTS.LONG_RUNNING,
       }
     ),
 

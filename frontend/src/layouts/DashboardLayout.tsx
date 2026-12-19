@@ -10,6 +10,7 @@ import {
   Languages,
   LayoutDashboard,
   Library,
+  Loader2,
   LogOut,
   Menu,
   MessageSquareQuote,
@@ -34,7 +35,7 @@ const NAV_ITEMS = [
 ];
 
 export function DashboardLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, backendStatus } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -131,6 +132,12 @@ export function DashboardLayout() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {(backendStatus.phase === "waking" || backendStatus.phase === "slow") && (
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>{backendStatus.message}</span>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

@@ -94,6 +94,13 @@ class DashboardStatsResponse(BaseModel):
     papers_by_language: list[dict[str, Any]]
 
 
+class LivenessResponse(BaseModel):
+    status: str
+    app_name: str
+    version: str
+    timestamp: str
+
+
 class HealthResponse(BaseModel):
     status: str
     app_name: str

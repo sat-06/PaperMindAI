@@ -1,11 +1,20 @@
 import React, { createContext, useCallback, useEffect, useState } from "react";
 import { authApi } from "../services/auth";
-import { ApiError, getAuthToken, setAuthToken } from "../services/api";
+import {
+  ApiError,
+  type BackendStatusState,
+  getAuthToken,
+  getBackendStatus,
+  setAuthToken,
+  subscribeBackendStatus,
+} from "../services/api";
 import type { User } from "../types";
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  connectionError: string | null;
+  backendStatus: BackendStatusState;
   login: (email: string, password: string) => Promise<void>;
   register: (payload: {
     email: string;
@@ -25,27 +34,49 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<BackendStatusState>(() =>
+    getBackendStatus()
+  );
+
+  useEffect(() => {
+    return subscribeBackendStatus(setBackendStatus);
+  }, []);
 
   const logout = useCallback(() => {
     setAuthToken(null);
     setUser(null);
+    setConnectionError(null);
   }, []);
 
   const refreshUser = useCallback(async () => {
     const token = getAuthToken();
     if (!token) {
       setUser(null);
+      setConnectionError(null);
       setLoading(false);
       return;
     }
+    setLoading(true);
+    setConnectionError(null);
     try {
       const me = await authApi.me();
       setUser(me);
+      setConnectionError(null);
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setAuthToken(null);
+        setUser(null);
+        setConnectionError(null);
+      } else {
+        // Keep token on transient/cold-start errors so user can retry without re-authenticating
+        setUser(null);
+        setConnectionError(
+          err instanceof Error
+            ? err.message
+            : "Unable to reach the backend service. Please retry."
+        );
       }
-      setUser(null);
     } finally {
       setLoading(false);
     }
@@ -62,6 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [logout]);
 
   const login = useCallback(async (email: string, password: string) => {
+    setConnectionError(null);
     const res = await authApi.login({ email, password });
     setAuthToken(res.access_token);
     setUser(res.user);
@@ -76,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       research_focus?: string;
       preferred_language?: string;
     }) => {
+      setConnectionError(null);
       const res = await authApi.register(payload);
       setAuthToken(res.access_token);
       setUser(res.user);
@@ -88,6 +121,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         loading,
+        connectionError,
+        backendStatus,
         login,
         register,
         logout,

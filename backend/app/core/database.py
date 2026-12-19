@@ -5,9 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -70,12 +68,39 @@ AsyncSessionLocal = async_sessionmaker(
 
 def run_migrations() -> None:
     """Run Alembic migrations to head idempotently without overwriting existing data."""
+    from alembic import command
+    from alembic.config import Config
+
     backend_dir = Path(__file__).resolve().parents[2]
     alembic_ini = backend_dir / "alembic.ini"
     alembic_dir = backend_dir / "alembic"
     cfg = Config(str(alembic_ini))
     cfg.set_main_option("script_location", str(alembic_dir))
     command.upgrade(cfg, "head")
+
+
+async def ensure_migrations_up_to_date() -> None:
+    """Skip importing Alembic on startup if the single known head revision is already applied."""
+    backend_dir = Path(__file__).resolve().parents[2]
+    versions_dir = backend_dir / "alembic" / "versions"
+    migration_files = [
+        p for p in versions_dir.glob("*.py") if p.name != "__init__.py"
+    ]
+    if len(migration_files) == 1:
+        expected_rev = migration_files[0].stem
+        try:
+            async with engine.connect() as conn:
+                row = (
+                    await conn.execute(text("SELECT version_num FROM alembic_version LIMIT 1"))
+                ).scalar_one_or_none()
+            if row == expected_rev:
+                return
+        except Exception:
+            pass
+
+    import asyncio
+
+    await asyncio.to_thread(run_migrations)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

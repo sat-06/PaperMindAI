@@ -2,9 +2,67 @@ const RAW_BASE = import.meta.env.VITE_API_BASE_URL || "";
 export const API_BASE_URL = RAW_BASE.replace(/\/+$/, "");
 
 const TOKEN_STORAGE_KEY = "indicresearchmind_token";
-const DEFAULT_TIMEOUT_MS = 45_000;
-const COLD_START_RETRY_DELAY_MS = 1_500;
+
+export const TIMEOUTS = {
+  HEALTH_CHECK: 8_000,
+  AUTH: 20_000,
+  DEFAULT: 25_000,
+  LONG_RUNNING: 75_000,
+} as const;
+
+const HEALTH_CACHE_TTL_MS = 45_000;
+const COLD_START_MAX_WAIT_MS = 75_000;
+const COLD_START_SLOW_THRESHOLD_MS = 15_000;
+const COLD_START_INITIAL_DELAY_MS = 1_500;
+const COLD_START_MAX_DELAY_MS = 8_000;
+const IDEMPOTENT_RETRY_DELAY_MS = 1_200;
 const RETRYABLE_HTTP_STATUSES = new Set([502, 503, 504]);
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD"]);
+
+export type BackendPhase = "idle" | "waking" | "slow" | "ready" | "error";
+
+export interface BackendStatusState {
+  phase: BackendPhase;
+  message: string;
+}
+
+type BackendStatusListener = (state: BackendStatusState) => void;
+
+let currentBackendStatus: BackendStatusState = { phase: "idle", message: "" };
+const statusListeners = new Set<BackendStatusListener>();
+let lastHealthyAt = 0;
+let activeWakePromise: Promise<void> | null = null;
+
+function setBackendStatus(phase: BackendPhase, message = ""): void {
+  if (
+    currentBackendStatus.phase === phase &&
+    currentBackendStatus.message === message
+  ) {
+    return;
+  }
+  currentBackendStatus = { phase, message };
+  for (const listener of statusListeners) {
+    listener(currentBackendStatus);
+  }
+}
+
+export function getBackendStatus(): BackendStatusState {
+  return currentBackendStatus;
+}
+
+export function subscribeBackendStatus(listener: BackendStatusListener): () => void {
+  statusListeners.add(listener);
+  listener(currentBackendStatus);
+  return () => {
+    statusListeners.delete(listener);
+  };
+}
+
+export function resetBackendHealthCache(): void {
+  lastHealthyAt = 0;
+  activeWakePromise = null;
+  setBackendStatus("idle", "");
+}
 
 export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
@@ -15,17 +73,19 @@ export class ApiError extends Error {
   status: number;
   isNetworkError: boolean;
   isTimeout: boolean;
+  isAborted: boolean;
 
   constructor(
     status: number,
     message: string,
-    options?: { isNetworkError?: boolean; isTimeout?: boolean }
+    options?: { isNetworkError?: boolean; isTimeout?: boolean; isAborted?: boolean }
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.isNetworkError = Boolean(options?.isNetworkError);
     this.isTimeout = Boolean(options?.isTimeout);
+    this.isAborted = Boolean(options?.isAborted);
   }
 }
 
@@ -70,7 +130,6 @@ function formatBackendErrorDetail(data: unknown, status: number): string {
   }
 
   if (typeof data === "string" && data.trim()) {
-    // Avoid dumping raw HTML proxy error pages into toasts/alerts
     const trimmed = data.trim();
     if (!trimmed.startsWith("<")) {
       return trimmed.slice(0, 300);
@@ -84,7 +143,7 @@ function formatBackendErrorDetail(data: unknown, status: number): string {
     return "Uploaded file exceeds the maximum allowed size.";
   }
   if (status === 502 || status === 503 || status === 504) {
-    return `Backend service is temporarily unavailable (HTTP ${status}). If the Render server was sleeping, please retry in a few seconds.`;
+    return `Backend service is temporarily unavailable (HTTP ${status}). If the server was sleeping, please retry in a few seconds.`;
   }
   return `Request failed with status ${status}`;
 }
@@ -93,8 +152,36 @@ function notifyUnauthorized(message: string): void {
   window.dispatchEvent(new CustomEvent("auth:unauthorized", { detail: { message } }));
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(
+        new ApiError(0, "Request was cancelled.", {
+          isNetworkError: true,
+          isAborted: true,
+        })
+      );
+      return;
+    }
+
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(
+        new ApiError(0, "Request was cancelled.", {
+          isNetworkError: true,
+          isAborted: true,
+        })
+      );
+    };
+
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function fetchWithTimeout(
@@ -109,10 +196,12 @@ async function fetchWithTimeout(
   const onExternalAbort = () => controller.abort();
   if (externalSignal) {
     if (externalSignal.aborted) {
-      controller.abort();
-    } else {
-      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      throw new ApiError(0, "Request was cancelled.", {
+        isNetworkError: true,
+        isAborted: true,
+      });
     }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
   }
 
   const timerId = setTimeout(() => {
@@ -134,7 +223,10 @@ async function fetchWithTimeout(
       );
     }
     if (externalSignal?.aborted) {
-      throw new ApiError(0, "Request was cancelled.", { isNetworkError: true });
+      throw new ApiError(0, "Request was cancelled.", {
+        isNetworkError: true,
+        isAborted: true,
+      });
     }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       throw new ApiError(
@@ -157,18 +249,195 @@ async function fetchWithTimeout(
   }
 }
 
-async function executeWithColdStartRetry(
+async function probeBackendReadiness(timeoutMs: number): Promise<boolean> {
+  try {
+    let response = await fetchWithTimeout(
+      `${API_BASE_URL}/api/health/ready`,
+      { method: "GET" },
+      timeoutMs
+    );
+    if (response.status === 404) {
+      response = await fetchWithTimeout(
+        `${API_BASE_URL}/api/health`,
+        { method: "GET" },
+        timeoutMs
+      );
+    }
+    if (!response.ok) {
+      return false;
+    }
+    try {
+      const payload = (await response.json()) as {
+        status?: string;
+        database_connected?: boolean;
+      };
+      if (payload?.database_connected === false || payload?.status === "degraded") {
+        return false;
+      }
+    } catch {
+      // Non-JSON 200 response still indicates server is reachable
+    }
+    return true;
+  } catch (err) {
+    if (err instanceof ApiError && err.isAborted) {
+      throw err;
+    }
+    return false;
+  }
+}
+
+/**
+ * Verify backend readiness before essential API calls, waking sleeping Render Free
+ * instances with controlled exponential backoff up to maxWaitMs.
+ */
+export async function ensureBackendReady(options?: {
+  signal?: AbortSignal;
+  maxWaitMs?: number;
+  forceCheck?: boolean;
+}): Promise<void> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw new ApiError(0, "Request was cancelled.", {
+      isNetworkError: true,
+      isAborted: true,
+    });
+  }
+
+  if (!options?.forceCheck && Date.now() - lastHealthyAt < HEALTH_CACHE_TTL_MS) {
+    return;
+  }
+
+  if (activeWakePromise) {
+    if (!signal) {
+      return activeWakePromise;
+    }
+    await Promise.race([
+      activeWakePromise,
+      new Promise<never>((_, reject) => {
+        signal.addEventListener(
+          "abort",
+          () =>
+            reject(
+              new ApiError(0, "Request was cancelled.", {
+                isNetworkError: true,
+                isAborted: true,
+              })
+            ),
+          { once: true }
+        );
+      }),
+    ]);
+    return;
+  }
+
+  const maxWaitMs = options?.maxWaitMs ?? COLD_START_MAX_WAIT_MS;
+  const startedAt = Date.now();
+
+  activeWakePromise = (async () => {
+    let attempt = 0;
+    while (true) {
+      const elapsed = Date.now() - startedAt;
+      const remaining = maxWaitMs - elapsed;
+      if (remaining <= 0) {
+        setBackendStatus(
+          "error",
+          "Backend is taking longer than expected. Please retry in a few seconds."
+        );
+        throw new ApiError(
+          0,
+          "Backend is taking longer than expected and did not wake up in time. Please try again shortly.",
+          { isNetworkError: true, isTimeout: true }
+        );
+      }
+
+      if (attempt > 0) {
+        if (elapsed >= COLD_START_SLOW_THRESHOLD_MS) {
+          setBackendStatus(
+            "slow",
+            "Backend is taking longer than expected. Waiting for the server to finish starting..."
+          );
+        } else {
+          setBackendStatus("waking", "Waking up backend...");
+        }
+      }
+
+      const probeTimeout = Math.min(TIMEOUTS.HEALTH_CHECK, remaining);
+      const ready = await probeBackendReadiness(probeTimeout);
+      if (ready) {
+        lastHealthyAt = Date.now();
+        setBackendStatus("ready", "");
+        return;
+      }
+
+      const postProbeElapsed = Date.now() - startedAt;
+      const postProbeRemaining = maxWaitMs - postProbeElapsed;
+      if (postProbeRemaining <= 0) {
+        setBackendStatus(
+          "error",
+          "Backend is taking longer than expected. Please retry in a few seconds."
+        );
+        throw new ApiError(
+          0,
+          "Backend is taking longer than expected and did not wake up in time. Please try again shortly.",
+          { isNetworkError: true, isTimeout: true }
+        );
+      }
+
+      if (postProbeElapsed >= COLD_START_SLOW_THRESHOLD_MS) {
+        setBackendStatus(
+          "slow",
+          "Backend is taking longer than expected. Waiting for the server to finish starting..."
+        );
+      } else {
+        setBackendStatus("waking", "Waking up backend...");
+      }
+
+      const backoffMs = Math.min(
+        Math.round(COLD_START_INITIAL_DELAY_MS * Math.pow(1.6, attempt)),
+        COLD_START_MAX_DELAY_MS,
+        postProbeRemaining
+      );
+      attempt += 1;
+      await sleepWithSignal(backoffMs);
+    }
+  })().finally(() => {
+    activeWakePromise = null;
+  });
+
+  if (!signal) {
+    return activeWakePromise;
+  }
+
+  await Promise.race([
+    activeWakePromise,
+    new Promise<never>((_, reject) => {
+      signal.addEventListener(
+        "abort",
+        () =>
+          reject(
+            new ApiError(0, "Request was cancelled.", {
+              isNetworkError: true,
+              isAborted: true,
+            })
+          ),
+        { once: true }
+      );
+    }),
+  ]);
+}
+
+async function executeRequest(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-  allowRetry: boolean
+  allowIdempotentRetry: boolean
 ): Promise<Response> {
-  const maxAttempts = allowRetry ? 2 : 1;
+  const maxAttempts = allowIdempotentRetry ? 2 : 1;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const response = await fetchWithTimeout(url, init, timeoutMs);
       if (attempt < maxAttempts && RETRYABLE_HTTP_STATUSES.has(response.status)) {
-        await sleep(COLD_START_RETRY_DELAY_MS);
+        await sleepWithSignal(IDEMPOTENT_RETRY_DELAY_MS, init.signal ?? undefined);
         continue;
       }
       return response;
@@ -177,9 +446,10 @@ async function executeWithColdStartRetry(
         attempt < maxAttempts &&
         err instanceof ApiError &&
         err.isNetworkError &&
+        !err.isAborted &&
         !init.signal?.aborted
       ) {
-        await sleep(COLD_START_RETRY_DELAY_MS);
+        await sleepWithSignal(IDEMPOTENT_RETRY_DELAY_MS, init.signal ?? undefined);
         continue;
       }
       throw err;
@@ -192,9 +462,11 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {}
 ): Promise<T> {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, retryOnColdStart, ...fetchOptions } = options;
+  const { timeoutMs = TIMEOUTS.DEFAULT, retryOnColdStart, ...fetchOptions } = options;
   const method = (fetchOptions.method || "GET").toUpperCase();
-  const allowRetry = retryOnColdStart ?? method === "GET";
+  const isIdempotent = IDEMPOTENT_METHODS.has(method);
+  // Never automatically retry non-idempotent requests (POST/PUT/PATCH/DELETE)
+  const allowRetry = isIdempotent && (retryOnColdStart ?? true);
 
   const token = getAuthToken();
   const headers = new Headers(fetchOptions.headers || {});
@@ -206,12 +478,17 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await executeWithColdStartRetry(
+  const response = await executeRequest(
     `${API_BASE_URL}${path}`,
     { ...fetchOptions, headers },
     timeoutMs,
     allowRetry
   );
+
+  lastHealthyAt = Date.now();
+  if (currentBackendStatus.phase !== "idle" && currentBackendStatus.phase !== "ready") {
+    setBackendStatus("ready", "");
+  }
 
   if (response.status === 204) {
     return undefined as T;
@@ -242,19 +519,31 @@ export async function apiDownloadBlob(
   path: string,
   options: ApiRequestOptions = {}
 ): Promise<Blob> {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, retryOnColdStart = true, ...fetchOptions } = options;
+  const {
+    timeoutMs = TIMEOUTS.LONG_RUNNING,
+    retryOnColdStart = true,
+    ...fetchOptions
+  } = options;
+  const method = (fetchOptions.method || "GET").toUpperCase();
+  const allowRetry = IDEMPOTENT_METHODS.has(method) && retryOnColdStart;
+
   const token = getAuthToken();
   const headers = new Headers(fetchOptions.headers || {});
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await executeWithColdStartRetry(
+  const response = await executeRequest(
     `${API_BASE_URL}${path}`,
     { ...fetchOptions, headers },
     timeoutMs,
-    retryOnColdStart
+    allowRetry
   );
+
+  lastHealthyAt = Date.now();
+  if (currentBackendStatus.phase !== "idle" && currentBackendStatus.phase !== "ready") {
+    setBackendStatus("ready", "");
+  }
 
   if (!response.ok) {
     let data: unknown = null;

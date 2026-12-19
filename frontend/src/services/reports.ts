@@ -1,4 +1,4 @@
-import { apiDownloadBlob, apiRequest } from "./api";
+import { apiDownloadBlob, apiRequest, ensureBackendReady, TIMEOUTS } from "./api";
 import type { DashboardStats, GeneratedReport } from "../types";
 
 export const reportsApi = {
@@ -13,15 +13,23 @@ export const reportsApi = {
     apiRequest<GeneratedReport>("/api/reports/generate", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
     }),
 
   downloadBlob: (reportId: string) =>
-    apiDownloadBlob(`/api/reports/${reportId}/download`),
+    apiDownloadBlob(`/api/reports/${reportId}/download`, {
+      timeoutMs: TIMEOUTS.LONG_RUNNING,
+    }),
 
   delete: (reportId: string) =>
     apiRequest<void>(`/api/reports/${reportId}`, { method: "DELETE" }),
 };
 
 export const dashboardApi = {
-  stats: () => apiRequest<DashboardStats>("/api/dashboard/stats"),
+  stats: async () => {
+    await ensureBackendReady();
+    return apiRequest<DashboardStats>("/api/dashboard/stats", {
+      timeoutMs: TIMEOUTS.DEFAULT,
+    });
+  },
 };
