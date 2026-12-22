@@ -325,8 +325,8 @@ PaperMindAI uses a decoupled deployment architecture:
 AI & Data Science | Machine Learning | Generative AI
 
 - GitHub: [@sat-06](https://github.com/sat-06)
-- LinkedIn: [Connect with me](https://www.linkedin.com/)
-- Portfolio: [AI & Data Science Portfolio](https://github.com/sat-06)
+- LinkedIn: [Connect with me](https://www.linkedin.com/in/satyam-kulkarni-a0a977340/)
+- Portfolio: [AI & Data Science Portfolio](https://www.satyamkulkarni.cv/)
 
 ---
 
