@@ -145,7 +145,7 @@ export function LandingPage() {
               <span className="text-brand-700">across Indic languages.</span>
             </h1>
             <p className="mt-5 text-base sm:text-lg text-ink-secondary leading-relaxed max-w-2xl mx-auto">
-              IndicResearchMind unifies paper ingestion, Sarvam Document AI OCR,
+              PaperMindAI unifies paper ingestion, Sarvam Document AI OCR,
               citation-grounded RAG chat, cross-paper comparison, research gap
               analysis, Indic translation, audio briefings, and PDF/DOCX export
               in one calm academic workspace.
@@ -176,7 +176,7 @@ export function LandingPage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-zinc-300" />
                   <span className="w-2.5 h-2.5 rounded-full bg-zinc-300" />
                   <span className="ml-2 text-xs font-mono text-ink-muted">
-                    indicresearchmind / workspace / assistant
+                    papermindai / workspace / assistant
                   </span>
                 </div>
                 <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-brand-50 text-brand-800 border border-brand-200">
@@ -395,7 +395,7 @@ export function LandingPage() {
             </h2>
             <p className="text-sm sm:text-base text-ink-secondary mt-3 leading-relaxed">
               Powered by Sarvam AI’s Document Intelligence, Mayura Translation, and
-              Bulbul Text-to-Speech models, IndicResearchMind bridges global academic
+              Bulbul Text-to-Speech models, PaperMindAI bridges global academic
               literature with India’s linguistic diversity.
             </p>
             <div className="mt-6">
@@ -430,7 +430,7 @@ export function LandingPage() {
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <BrandLogo />
           <p className="text-xs text-ink-muted text-center">
-            IndicResearchMind — Built with FastAPI, React, Quantized ONNX, FAISS CPU & Sarvam AI.
+            PaperMindAI — Built with FastAPI, React, Quantized ONNX, FAISS CPU & Sarvam AI.
           </p>
           <div className="flex items-center gap-5 text-xs font-medium text-ink-secondary">
             <Link to="/dashboard" className="hover:text-ink">
