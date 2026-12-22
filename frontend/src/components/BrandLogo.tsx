@@ -9,7 +9,7 @@ export function BrandLogo({ to = "/" }: { to?: string }) {
       </div>
       <div className="flex flex-col leading-none">
         <span className="text-sm font-bold tracking-tight text-ink">
-          IndicResearchMind
+          PaperMindAI
         </span>
         <span className="text-[10px] font-medium text-ink-muted tracking-wide uppercase mt-0.5">
           Academic Workspace
