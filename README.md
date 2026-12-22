@@ -1,179 +1,335 @@
-# IndicResearchMind
+# 📄 PaperMindAI
+### AI-Powered Academic Research Workspace
 
-**IndicResearchMind** is a greenfield, full-stack AI academic research workspace built specifically for low-memory cloud deployment (**512 MB RAM budget on Render Free**). It unifies digital & scanned PDF ingestion, Sarvam Document AI OCR, quantized ONNX embeddings, user-isolated FAISS vector search, citation-grounded RAG Q&A, structured summarization, multi-paper comparison, research gap analysis, Indic language translation, spoken audio summaries, and PDF/DOCX report export.
+PaperMindAI is a full-stack AI-powered research workspace designed to simplify academic literature analysis. It combines document intelligence, Retrieval-Augmented Generation (RAG), OCR, and multilingual AI capabilities to help users extract insights, understand research papers, and explore connections between academic studies.
+
+Instead of manually navigating lengthy research documents, PaperMindAI brings document processing, AI-assisted analysis, semantic retrieval, and research insights together in one platform.
+
+<p align="center">
+  <a href="https://papermindai-frontend.vercel.app/"><strong>🌐 Live Application</strong></a> •
+  <a href="https://papermindai-backend-sjz6.onrender.com/docs"><strong>📚 API Documentation</strong></a>
+</p>
 
 ---
 
-## Architecture Overview
+## ✨ Key Features
 
-```text
-┌───────────────────────────┐        HTTPS / JWT        ┌────────────────────────────────────┐
-│  React + TypeScript       │ ────────────────────────► │  FastAPI (1 Uvicorn Worker)        │
-│  Vite + Tailwind +        │                           │  Bounded Concurrency & Rate Limit  │
-│  Recharts (Vercel)        │ ◄──────────────────────── │  Memory Monitor (512 MB Guardrail) │
-└───────────────────────────┘                           └──────────┬─────────────┬───────────┘
-                                                                   │             │
-                      ┌────────────────────────────────────────────┘             └────────────────────┐
-                      ▼                                                                               ▼
-      ┌──────────────────────────────┐                                                ┌──────────────────────────────┐
-      │  Local Lean Compute & Disk   │                                                │  External Managed Services   │
-      │  • pypdf (streaming, pagewise│                                                │  • PostgreSQL (SQLAlchemy +  │
-      │  • Local UPLOAD_DIR Storage  │                                                │    Alembic + chunk vectors)  │
-      │    (PDFs, Audio, Reports)    │                                                │  • Sarvam AI SDK             │
-      │  • Quantized ONNX MiniLM-L6  │                                                │    (Chat, Doc AI OCR,        │
-      │    (384-d, no PyTorch)       │                                                │     Translate, Bulbul TTS)   │
-      │  • Per-user FAISS CPU LRU    │                                                └──────────────────────────────┘
-      │    rebuilt on demand from DB │
-      │  • ReportLab + python-docx   │
-      └──────────────────────────────┘
+### 📑 Intelligent Document Processing
+- Upload and process academic research papers in PDF format.
+- Extract document content using PyMuPDF.
+- Handle scanned documents through OCR processing.
+- Process document content for downstream AI analysis.
+
+### 🧠 Retrieval-Augmented Generation (RAG)
+- Generate semantic embeddings from processed document content.
+- Perform vector-based similarity retrieval using FAISS.
+- Retrieve relevant context to support AI-generated responses.
+- Enable conversational interaction with research documents.
+
+### 📝 AI-Powered Research Summarization
+- Generate structured summaries of academic papers.
+- Extract important findings and research contributions.
+- Simplify complex research content into understandable insights.
+
+### ⚖️ Research Paper Comparison
+- Analyze multiple research papers.
+- Compare methodologies, findings, and research approaches.
+- Identify similarities and differences across studies.
+
+### 🔬 Research Gap Analysis
+- Explore limitations and potential gaps in existing research.
+- Identify opportunities for further investigation.
+- Support literature review and research exploration.
+
+### 🌏 Indic Language Support
+- Integrate Sarvam AI for Indic-language capabilities.
+- Support multilingual AI workflows through configured language services.
+
+### 🎧 Audio Generation
+- Convert generated research content into audio using Sarvam AI Bulbul TTS.
+- Generate downloadable WAV audio output.
+
+### 📊 Research Workspace
+- Centralized dashboard for research activities.
+- Dedicated workflows for document management, summaries, comparisons, and AI conversations.
+- API-driven frontend and backend architecture.
+
+---
+
+## 🏗️ System Architecture
+
+PaperMindAI follows a modular full-stack architecture that separates the frontend, API layer, document-processing pipeline, retrieval engine, and AI integrations.
+
+```mermaid
+flowchart TD
+    A["User"] --> B["React + TypeScript Frontend"]
+    B --> C["FastAPI Backend"]
+    C --> D["Document Processing"]
+    D --> E["PDF Extraction"]
+    D --> F["OCR Processing"]
+    E --> G["Text Chunking & Embeddings"]
+    F --> G
+    G --> H["FAISS Vector Store"]
+    H --> I["Semantic Retrieval"]
+    I --> J["RAG Pipeline"]
+    J --> K["AI Model Integration"]
+    K --> L["Research Insights"]
+    L --> B
+    C --> M["SQLAlchemy + SQLite"]
+    C --> N["Sarvam AI Services"]
 ```
 
-### Key Low-Memory Engineering Decisions
+### RAG Pipeline
 
-1. **Zero Heavy ML Frameworks in Production**: `requirements.txt` contains **no** `torch`, `transformers`, `sentence-transformers`, `opencv`, `pytesseract`, or `easyocr`.
-2. **Quantized ONNX Inference**: Uses `Xenova/all-MiniLM-L6-v2` (`model_quantized.onnx`, ~21.9 MB) with `onnxruntime` (`intra_op_num_threads=1`, `inter_op_num_threads=1`, `enable_mem_pattern=False`, `enable_cpu_mem_arena=False`), lazy singleton initialization, and bounded batches (`EMBEDDING_BATCH_SIZE=8`).
-3. **Recoverable Per-User FAISS Indexes**: Embeddings (`384 * float32 = 1536 bytes/chunk`) are persisted in PostgreSQL (`paper_chunks.embedding_bytes`). User FAISS `IndexFlatIP` indexes are built on demand in a bounded LRU cache (`FAISS_CACHE_MAX_USERS=5`) and never loaded at startup.
-4. **Streaming & Guardrails**: PDF uploads stream to temporary files enforcing `MAX_DOCUMENT_SIZE_MB=15` and `MAX_PDF_PAGES=80`; Sarvam Document AI OCR is bounded to `MAX_OCR_PAGES=10`; temporary files are always deleted in `finally` blocks.
-5. **Memory Monitoring**: `app/utils/memory_monitor.py` tracks startup, current, and peak RSS plus per-operation deltas, rejecting new heavy work with HTTP `503` if RSS exceeds `MEMORY_SOFT_LIMIT_MB=420`. Admin diagnostics are exposed at `GET /api/health/diagnostics`.
+The document-question-answering workflow follows these stages:
 
----
-
-## Measured Memory Benchmarks
-
-Measured locally using `backend/scripts/benchmark_memory.py` (Python 3.14.3, `onnxruntime 1.32.0`, `faiss-cpu 1.16.1`, 20-page PDF producing 40 chunks):
-
-| Stage | Measured RSS (MB) |
-| --- | ---: |
-| Startup RSS (FastAPI + core imports, lazy ONNX unloaded) | 139.07 MB |
-| After 20-page `pypdf` extraction & chunking | 159.06 MB |
-| After lazy quantized ONNX load + 40-chunk embedding inference | 203.27 MB |
-| After FAISS `IndexFlatIP(384)` build & search | 203.39 MB |
-| After PDF (`reportlab`) + DOCX (`python-docx`) report generation | 207.91 MB |
-| After 5 sequential query embeddings | 201.80 MB |
-| After 4 concurrent query embeddings | 202.88 MB |
-| **Peak RSS observed** | **207.91 MB** |
-
-> **Deployment Note**: While local benchmarks peak at ~208 MB (~304 MB headroom below Render Free's 512 MB limit), actual Linux container RSS under high simultaneous traffic or very large PDFs depends on OS page allocator behavior (`MALLOC_ARENA_MAX=2` is set in `render.yaml`) and PostgreSQL connection load. Keep `MAX_CONCURRENT_PROCESSING=1` and `--workers 1` on Render Free. Also note that local filesystem storage (`UPLOAD_DIR`, defaulting to `backend/uploads/`) **may not persist on hosting platforms with ephemeral filesystems** (such as Render Free web services across restarts/redeploys), and Render Free PostgreSQL databases expire after 30 days.
+1. **Document Ingestion:** Accept academic PDF documents.
+2. **Text Extraction:** Extract document content using PDF processing and OCR where required.
+3. **Chunking:** Prepare extracted content for semantic processing.
+4. **Embedding Generation:** Generate vector representations using ONNX-based embedding inference.
+5. **Vector Indexing:** Store and search document embeddings using FAISS.
+6. **Semantic Retrieval:** Retrieve relevant document context based on user queries.
+7. **Response Generation:** Pass retrieved context to the configured AI service to generate responses.
 
 ---
 
-## Project Structure
+## 🛠️ Technology Stack
 
-```text
-.
-├── backend/
-│   ├── alembic/                  # Async Alembic migrations (0001_initial_schema)
-│   ├── app/
-│   │   ├── core/                 # Config, JWT/bcrypt security, async DB, logging, rate limiting
-│   │   ├── models/               # SQLAlchemy 2.0 models (11 tables)
-│   │   ├── routes/               # FastAPI routers (auth, papers, chat, summary, comparison, gaps, search, ocr, translation, audio, reports, dashboard, health)
-│   │   ├── schemas/              # Pydantic v2 request/response schemas
-│   │   ├── services/             # Business logic, Sarvam AI integration, ONNX, FAISS, local storage
-│   │   ├── utils/                # MemoryMonitor, chunking, validators
-│   │   └── main.py               # FastAPI app factory & CORS
-│   ├── scripts/
-│   │   ├── download_onnx_model.py
-│   │   └── benchmark_memory.py
-│   ├── tests/
-│   ├── Procfile
-│   ├── render.yaml
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── src/
-│   │   ├── components/           # Reusable UI system, BrandLogo, ProtectedRoute
-│   │   ├── context/              # AuthContext, ToastContext
-│   │   ├── hooks/                # useAuth, useToast
-│   │   ├── layouts/              # DashboardLayout
-│   │   ├── pages/                # Landing, Auth, and 11 Dashboard workspace pages
-│   │   ├── services/             # Typed API client and endpoint wrappers
-│   │   ├── types/                # TypeScript domain interfaces
-│   │   └── utils/                # Formatting helpers
-│   ├── vercel.json
-│   └── .env.example
-├── render.yaml
-└── .env.example
+| Component | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite |
+| Backend | Python, FastAPI |
+| API Documentation | Swagger UI, OpenAPI |
+| Database | SQLite, SQLAlchemy |
+| Database Migrations | Alembic |
+| Embedding Inference | ONNX Runtime |
+| Vector Search | FAISS |
+| PDF Processing | PyMuPDF |
+| OCR | Tesseract, OpenCV, Pytesseract |
+| AI Integration | Sarvam AI |
+| Text-to-Speech | Sarvam Bulbul TTS |
+| Deployment | Vercel, Render; AWS EC2 deployment in progress |
+
+---
+
+## 🔄 Application Workflow
+
+```mermaid
+flowchart LR
+    A["Upload Research Paper"] --> B["PDF / OCR Processing"]
+    B --> C["Text Extraction"]
+    C --> D["Chunking"]
+    D --> E["ONNX Embeddings"]
+    E --> F["FAISS Indexing"]
+    F --> G["User Query"]
+    G --> H["Semantic Retrieval"]
+    H --> I["RAG Context"]
+    I --> J["AI Response"]
+    J --> K["Research Workspace"]
 ```
 
 ---
 
-## Local Development Setup
+## 🚀 Getting Started
 
-### 1. Backend
+### Prerequisites
+
+Make sure you have the following installed:
+
+- Python 3.11+
+- Node.js and npm
+- Git
+- Tesseract OCR
+- Required API credentials for configured AI services
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/sat-06/PaperMindAI.git
+cd PaperMindAI
+```
+
+### 2. Backend Setup
+
+Navigate to the backend directory:
 
 ```bash
 cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-python scripts/download_onnx_model.py --output-dir ./models/all-MiniLM-L6-v2-onnx
-cp .env.example .env
-# Edit .env with your DATABASE_URL, SARVAM_API_KEY, JWT_SECRET, and optional UPLOAD_DIR
-python -m alembic upgrade head
-uvicorn app.main:app --reload --port 8000
 ```
 
-### 2. Frontend
+Create and activate a virtual environment:
+
+**Windows (PowerShell):**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+**Linux / macOS:**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+### 3. Environment Configuration
+
+Create a `.env` file using the provided `.env.example` as a reference.
+
+Configure the required credentials and application settings, including the Sarvam AI API key and database configuration.
+
+> Keep API keys and other credentials inside environment variables. Never commit your actual `.env` file to GitHub.
+
+### 4. Database Setup
+
+Initialize the database using the project's Alembic migrations:
+
+```bash
+alembic upgrade head
+```
+
+Run this from the backend directory where the Alembic configuration is located.
+
+### 5. Start the Backend
+
+```bash
+uvicorn app.main:app --reload
+```
+
+Backend:
+
+```text
+http://localhost:8000
+```
+
+Interactive API documentation:
+
+```text
+http://localhost:8000/docs
+```
+
+### 6. Frontend Setup
+
+Open another terminal and navigate to the frontend directory:
 
 ```bash
 cd frontend
+```
+
+Install dependencies:
+
+```bash
 npm install
-cp .env.example .env
+```
+
+Configure the frontend API base URL in the frontend environment file, following the variable name specified in the project's environment example.
+
+Start the development server:
+
+```bash
 npm run dev
 ```
 
-Visit `http://localhost:5173`. Vite proxies `/api/*` requests to `http://localhost:8000` during local development.
+Open the local frontend URL displayed in the terminal.
 
 ---
 
-## Environment Variables
+## 📁 Project Architecture
 
-See `.env.example` and `backend/.env.example` for the complete template:
+The repository is organized into separate frontend and backend applications.
 
-- `DATABASE_URL`: PostgreSQL connection string (`postgresql://...` normalized automatically to `postgresql+asyncpg://`).
-- `SARVAM_API_KEY`: Sarvam AI subscription key (Chat, Document AI OCR, Text Translate, Bulbul TTS).
-- `JWT_SECRET`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`: JWT signing settings.
-- `FRONTEND_ORIGIN`: Allowed CORS origin(s) (e.g., `https://indicresearchmind.vercel.app`).
-- `UPLOAD_DIR`: Local directory for uploaded PDFs, generated reports, and audio files (defaults to `backend/uploads/`). Note: ephemeral hosting filesystems do not persist local files across redeploys or restarts.
-- `USE_ONNX`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL_DIR`, `EMBEDDING_BATCH_SIZE`, `VECTOR_ADD_BATCH_SIZE`: Embedding configuration.
-- `MAX_CONCURRENT_PROCESSING`, `MAX_DOCUMENT_SIZE_MB`, `MAX_PDF_PAGES`, `MAX_OCR_PAGES`, `MEMORY_LIMIT_MB`, `MEMORY_SOFT_LIMIT_MB`: Render Free resource guardrails.
+```text
+PaperMindAI/
+│
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   │   └── routes/
+│   │   ├── core/
+│   │   ├── models/
+│   │   ├── schemas/
+│   │   ├── services/
+│   │   ├── database/
+│   │   └── main.py
+│   │
+│   ├── alembic/
+│   ├── requirements.txt
+│   └── .env.example
+│
+├── frontend/
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── .env.example
+│
+└── README.md
+```
+
+*Note: Directory names are illustrative; refer to the actual repository structure for the exact module locations.*
 
 ---
 
-## Verification & Testing
+## ☁️ Deployment
 
-### Backend Integration & Isolation Tests
+PaperMindAI uses a decoupled deployment architecture:
 
-```bash
-cd backend
-python -m pytest -v tests/
-```
+| Layer | Platform |
+|---|---|
+| Frontend | Vercel |
+| Backend API | Render |
+| Backend API documentation | FastAPI Swagger UI |
+| Cloud infrastructure | AWS EC2 deployment in progress |
 
-### Memory Benchmark
+**Live Links**
 
-```bash
-cd backend
-python scripts/benchmark_memory.py
-```
-
-### Frontend Production Build
-
-```bash
-cd frontend
-npm run build
-```
+- Frontend: https://papermindai-frontend.vercel.app/
+- Backend: https://papermindai-backend-sjz6.onrender.com/
+- API Documentation: https://papermindai-backend-sjz6.onrender.com/docs
 
 ---
 
-## Production Deployment
+## 🎯 Engineering Highlights
 
-1. **Managed PostgreSQL**: Provision a PostgreSQL instance (e.g., Neon, Supabase, or Render PostgreSQL) and copy the connection URI to `DATABASE_URL`.
-2. **Local File Storage**: Files are stored under `UPLOAD_DIR` (default `backend/uploads/`). If deploying to a host with an ephemeral filesystem, attach a persistent disk mounted at `UPLOAD_DIR` so uploaded PDFs and artifacts survive restarts.
-3. **Backend on Render**:
-   - Connect the repository using the root `render.yaml` (`rootDir: backend`).
-   - Build command installs `requirements.txt`, downloads the quantized ONNX model (~22 MB), and runs `python -m alembic upgrade head`.
-   - Start command launches a single worker: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --limit-concurrency 16 --timeout-keep-alive 30`.
-4. **Frontend on Vercel**:
-   - Set Root Directory to `frontend`.
-   - Set `VITE_API_BASE_URL` to your Render backend URL (e.g., `https://indicresearchmind-api.onrender.com`).
-   - `frontend/vercel.json` handles client-side SPA routing rewrites.
+- Developed an end-to-end AI-powered research application using a modular full-stack architecture.
+- Implemented a document intelligence workflow combining PDF extraction, OCR, embeddings, and vector retrieval.
+- Integrated Retrieval-Augmented Generation to support context-based research interactions.
+- Used ONNX Runtime for embedding inference and FAISS for semantic vector search.
+- Integrated external AI services for multilingual capabilities and text-to-speech generation.
+- Built RESTful API endpoints using FastAPI to connect frontend workflows with backend services.
+- Designed the backend with database models and migration support using SQLAlchemy and Alembic.
+
+---
+
+## 🔮 Future Scope
+
+- Strengthen persistent multi-user research history and authentication workflows.
+- Improve retrieval quality and response grounding.
+- Expand support for additional document formats.
+- Introduce automated evaluation of RAG response quality.
+- Optimize processing performance for larger research collections.
+- Complete and validate AWS-based backend deployment.
+
+---
+
+## 👨‍💻 Author
+
+**Satyam Kulkarni**
+
+AI & Data Science | Machine Learning | Generative AI
+
+- GitHub: [@sat-06](https://github.com/sat-06)
+- LinkedIn: [Connect with me](https://www.linkedin.com/)
+- Portfolio: [AI & Data Science Portfolio](https://github.com/sat-06)
+
+---
+
+<p align="center">
+  <strong>PaperMindAI — Making Academic Research More Accessible Through AI.</strong>
+</p>
