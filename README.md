@@ -235,6 +235,32 @@ ruff check app tests scripts
 pytest -v
 ```
 
+### Offline retrieval benchmark
+
+From `backend/`, after the one-time ONNX model download above, run
+`python -m scripts.benchmark_retrieval --top-k 3`. It uses local embeddings,
+an in-memory SQLite database and the application's FAISS search. It needs no
+Sarvam key, uploaded papers or network connection.
+
+The [synthetic fixture](backend/scripts/retrieval_cases.json) contains three
+transport studies with similar terminology. Each short page yields one chunk,
+identified by paper and one-based page number. Each question lists **all**
+chunks needed to answer it. The JSON report includes ranked IDs per question
+and two averages over questions:
+
+- **Recall@k** is the fraction of expected IDs found in the first k hits.
+  Finding just one of two required pages scores 0.5.
+- **MRR@k** averages the reciprocal rank of the first relevant hit, with zero
+  for a miss. A perfect first hit can still leave a comparison incomplete.
+
+Save the JSON before and after a change. Compare the same fixture, k, model
+and tokenizer (see the downloaded manifest) and inspect changed rankings.
+For a separate answer review, map each `[Source N]` to the Nth retrieved ID.
+Split the answer into factual claims and mark each as supported, contradicted
+or missing evidence against its cited text. Flag invalid references and
+check that both studies are covered in comparisons. Retrieval measures which
+evidence was available. Answer support requires reading the claims and sources.
+
 ### Frontend
 
 ```bash

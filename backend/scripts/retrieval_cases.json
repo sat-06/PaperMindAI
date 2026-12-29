@@ -1,0 +1,29 @@
+{
+  "papers": {
+    "rural": [
+      "The rural bus survey recorded arrival times at twelve village stops. Drivers logged each delay on paper during the winter timetable.",
+      "Introducing timed transfers in the village network shortened median passenger waiting time from 24 to 16 minutes.",
+      "The village bus experiment excluded weekends. The authors could not estimate how well timed transfers worked on market days."
+    ],
+    "city": [
+      "The city bus study collected GPS traces from forty vehicles during the morning rush. Traffic cameras supplied an independent check.",
+      "After urban bus lanes opened, the median wait at city stops dropped from 14 to 11 minutes. Passenger numbers stayed stable.",
+      "City buses were followed for only two weeks after the lanes opened. Seasonal changes in demand remain unmeasured."
+    ],
+    "rail": [
+      "The commuter rail study used ticket gate logs to measure platform crowding at six suburban stations.",
+      "A revised train timetable reduced platform crowding by 18 percent. The median wait for a train stayed at 12 minutes.",
+      "Railway ticket gates did not record passengers transferring between trains. Their journeys were absent from the analysis."
+    ]
+  },
+  "cases": [
+    {"question": "How were village bus delays recorded?", "expected": ["rural:1"]},
+    {"question": "How many vehicles supplied GPS data for the urban study?", "expected": ["city:1"]},
+    {"question": "Which records were used to estimate rail platform occupancy?", "expected": ["rail:1"]},
+    {"question": "What changed on station platforms after trains were rescheduled?", "expected": ["rail:2"]},
+    {"question": "Why can't we generalize the rural bus results to weekends?", "expected": ["rural:3"]},
+    {"question": "Which passengers were missing from the railway data?", "expected": ["rail:3"]},
+    {"question": "Compare the median wait reductions for rural and city buses.", "expected": ["rural:2", "city:2"]},
+    {"question": "How did the observation periods limit the two bus studies?", "expected": ["rural:3", "city:3"]}
+  ]
+}
