@@ -1,26 +1,26 @@
 {
   "papers": {
     "rural": [
-      "The rural bus survey recorded arrival times at twelve village stops. Drivers logged each delay on paper during the winter timetable.",
-      "Introducing timed transfers in the village network shortened median passenger waiting time from 24 to 16 minutes.",
-      "The village bus experiment excluded weekends. The authors could not estimate how well timed transfers worked on market days."
+      "Methods. We evaluated timed bus transfers in a matched before-and-after study at 12 village stops. Drivers recorded delays in paper logs for four winter weeks per period. Observers timed passenger waits on the same routes.",
+      "Results. Across 864 rural bus journeys, median passenger waiting time fell from 24 to 16 minutes after timed transfers. The change was −8 minutes (95% bootstrap CI −11 to −5), resampling by village stop.",
+      "Limitations. Sampling for the village bus study covered weekdays only. Weekend market services followed a different timetable, so the rural transfer estimates may not apply to those journeys."
     ],
     "city": [
-      "The city bus study collected GPS traces from forty vehicles during the morning rush. Traffic cameras supplied an independent check.",
-      "After urban bus lanes opened, the median wait at city stops dropped from 14 to 11 minutes. Passenger numbers stayed stable.",
-      "City buses were followed for only two weeks after the lanes opened. Seasonal changes in demand remain unmeasured."
+      "Methods. In a prospective urban bus cohort, we collected morning peak GPS traces from 40 vehicles serving two city corridors. Platform observers measured passenger waiting times before and after dedicated lanes opened.",
+      "Results. Median waiting time at city bus stops decreased from 14 to 11 minutes after dedicated lanes opened (1,240 passenger observations). Excluding rainy days in a sensitivity analysis yielded the same three-minute difference.",
+      "Limitations. Follow-up for the city bus lane intervention ended two weeks after opening. This short observation period precluded estimation of seasonal variation in urban travel demand."
     ],
     "rail": [
-      "The commuter rail study used ticket gate logs to measure platform crowding at six suburban stations.",
-      "A revised train timetable reduced platform crowding by 18 percent. The median wait for a train stayed at 12 minutes.",
-      "Railway ticket gates did not record passengers transferring between trains. Their journeys were absent from the analysis."
+      "Methods. An interrupted time series at six suburban rail stations used ticket gate entry and exit logs to estimate platform occupancy. We aggregated counts in 15-minute intervals and adjusted for day of week.",
+      "Results. After the revised commuter train timetable, estimated peak platform crowding fell by 18 percent (95% CI 12 to 24 percent) relative to the projected trend. Median waiting time remained 12 minutes.",
+      "Limitations. Passengers transferring between trains without crossing a railway ticket gate were absent from the data. This selection bias may have led to underestimation of platform occupancy at interchange stations."
     ]
   },
   "cases": [
-    {"question": "How were village bus delays recorded?", "expected": ["rural:1"]},
+    {"question": "How did the village bus study record delays and match observation periods?", "expected": ["rural:1"]},
     {"question": "How many vehicles supplied GPS data for the urban study?", "expected": ["city:1"]},
     {"question": "Which records were used to estimate rail platform occupancy?", "expected": ["rail:1"]},
-    {"question": "What changed on station platforms after trains were rescheduled?", "expected": ["rail:2"]},
+    {"question": "What was the change in platform crowding after trains were rescheduled, including its confidence interval?", "expected": ["rail:2"]},
     {"question": "Why can't we generalize the rural bus results to weekends?", "expected": ["rural:3"]},
     {"question": "Which passengers were missing from the railway data?", "expected": ["rail:3"]},
     {"question": "Compare the median wait reductions for rural and city buses.", "expected": ["rural:2", "city:2"]},

@@ -20,15 +20,21 @@ FIXTURE = Path(__file__).with_name("retrieval_cases.json")
 USER_ID = "benchmark"
 
 
-def score(expected: list[str], ranked: list[str]) -> dict[str, float]:
-    """Count each relevant chunk once, even if a search returns duplicate IDs."""
-    relevant = set(expected)
-    if not relevant:
+def score(expected: list[str], ranked: list[str]) -> dict:
+    """Map each required page to its first one-based [Source N] in the RAG context."""
+    if not expected:
         raise ValueError("Each question needs at least one expected chunk")
-    first = next((i for i, key in enumerate(ranked, 1) if key in relevant), None)
+    positions = {}
+    for index, key in enumerate(ranked, 1):
+        positions.setdefault(key, index)
+    sources = {key: positions.get(key) for key in expected}
+    hits = [index for index in sources.values() if index is not None]
     return {
-        "recall": len(relevant.intersection(ranked)) / len(relevant),
-        "reciprocal_rank": 1 / first if first else 0.0,
+        "recall": len(hits) / len(sources),
+        "reciprocal_rank": 1 / min(hits) if hits else 0.0,
+        "evidence_precision": len(hits) / len(positions) if positions else 0.0,
+        "complete_evidence": len(hits) == len(sources),
+        "evidence_sources": sources,
     }
 
 
@@ -104,6 +110,8 @@ async def benchmark(top_k: int) -> dict:
         "chunks": len(chunk_ids),
         "recall_at_k": mean(r["recall"] for r in results),
         "mrr_at_k": mean(r["reciprocal_rank"] for r in results),
+        "evidence_precision_at_k": mean(r["evidence_precision"] for r in results),
+        "complete_evidence_at_k": mean(r["complete_evidence"] for r in results),
         "results": results,
     }
 

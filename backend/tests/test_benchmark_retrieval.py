@@ -7,12 +7,30 @@ import pytest
 from scripts import benchmark_retrieval as bench
 
 
-def test_partial_recall_and_first_relevant_rank():
+def test_partial_evidence_maps_to_first_source_even_with_duplicates():
     assert bench.score(["a", "b"], ["unrelated", "b", "b"]) == {
         "recall": 0.5,
         "reciprocal_rank": 0.5,
+        "evidence_precision": 0.5,
+        "complete_evidence": False,
+        "evidence_sources": {"a": None, "b": 2},
     }
-    assert bench.score(["a"], []) == {"recall": 0, "reciprocal_rank": 0}
+
+
+def test_complete_evidence_can_include_distractors():
+    result = bench.score(["a", "b"], ["b", "unrelated", "a"])
+    assert result["complete_evidence"] is True
+    assert result["evidence_sources"] == {"a": 3, "b": 1}
+    assert result["evidence_precision"] == pytest.approx(2 / 3)
+    assert result["recall"] == result["reciprocal_rank"] == 1
+
+
+@pytest.mark.parametrize("ranked", [[], ["unrelated"]])
+def test_missing_evidence_has_no_source_number(ranked):
+    result = bench.score(["a"], ranked)
+    assert result["complete_evidence"] is False
+    assert result["evidence_sources"] == {"a": None}
+    assert result["evidence_precision"] == result["recall"] == result["reciprocal_rank"] == 0
 
 
 @pytest.mark.asyncio
@@ -41,5 +59,9 @@ async def test_benchmark_ranks_fixture_evidence_offline(monkeypatch):
     assert report["chunks"] == len(directions)
     assert report["mrr_at_k"] == 1
     assert report["recall_at_k"] == 0.875
+    assert report["evidence_precision_at_k"] == 1
+    assert report["complete_evidence_at_k"] == 0.75
     for row in report["results"]:
         assert row["retrieved"] == row["expected"][:1]
+        assert row["evidence_sources"][row["expected"][0]] == 1
+        assert row["complete_evidence"] == (len(row["expected"]) == 1)

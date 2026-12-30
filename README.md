@@ -242,24 +242,39 @@ From `backend/`, after the one-time ONNX model download above, run
 an in-memory SQLite database and the application's FAISS search. It needs no
 Sarvam key, uploaded papers or network connection.
 
-The [synthetic fixture](backend/scripts/retrieval_cases.json) contains three
-transport studies with similar terminology. Each short page yields one chunk,
-identified by paper and one-based page number. Each question lists **all**
-chunks needed to answer it. The JSON report includes ranked IDs per question
-and two averages over questions:
+The [fixture](backend/scripts/retrieval_cases.json) contains three fictional
+transport studies. Excerpts from their methods, results and limitations
+sections describe sampling periods, confidence intervals and selection bias.
+All text and numbers are synthetic. Each excerpt occupies one page and yields
+one chunk, identified by paper and one-based page number. Six questions
+require one page each. Two comparisons require a page from each bus study.
+
+The JSON maps every required page to its first one-based `[Source N]` position
+in the retrieved context. For example, if a comparison retrieves
+`["city:2", "rail:2"]`, then `evidence_sources` is
+`{"rural:2": null, "city:2": 1}`. The first result is relevant but the rural
+estimate cannot be cited from this context.
+
+The report gives each question equal weight in four measures.
 
 - **Recall@k** is the fraction of expected IDs found in the first k hits.
   Finding just one of two required pages scores 0.5.
 - **MRR@k** averages the reciprocal rank of the first relevant hit, with zero
   for a miss. A perfect first hit can still leave a comparison incomplete.
+- **Evidence precision@k** is the fraction of distinct retrieved IDs in the
+  expected set, or zero for no hits. The example above scores 0.5.
+- **Complete evidence@k** is the fraction of questions with every required
+  page present. The example above fails this check.
 
 Save the JSON before and after a change. Compare the same fixture, k, model
 and tokenizer (see the downloaded manifest) and inspect changed rankings.
-For a separate answer review, map each `[Source N]` to the Nth retrieved ID.
+
+These measures test which references are available to cite. To assess a
+generated answer separately, map each `[Source N]` to the Nth retrieved ID.
 Split the answer into factual claims and mark each as supported, contradicted
 or missing evidence against its cited text. Flag invalid references and
-check that both studies are covered in comparisons. Retrieval measures which
-evidence was available. Answer support requires reading the claims and sources.
+check that both studies are covered in comparisons. A retrieval score alone
+cannot establish whether a claim is true.
 
 ### Frontend
 
