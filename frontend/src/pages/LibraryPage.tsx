@@ -34,6 +34,7 @@ export function LibraryPage() {
   const [livePapers, setLivePapers] = useState<Paper[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("created_at");
 
@@ -106,6 +107,8 @@ export function LibraryPage() {
   }, [search, statusFilter, sortBy]);
 
   const papers = isDemoMode ? filteredDemoPapers : livePapers;
+  const hasFilters = Boolean(search.trim()) || statusFilter !== "all";
+  const noMatches = hasFilters && papers.length === 0;
 
   const activePaperIdsKey = livePapers
     .filter((p) => ACTIVE_PAPER_STATUSES.has(p.status))
@@ -457,13 +460,29 @@ export function LibraryPage() {
             <input
               type="text"
               placeholder="Search papers by title, author, or abstract..."
+              aria-label="Search papers by title, author, or abstract"
+              ref={searchInput}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full h-10 pl-9 pr-3 text-sm bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600"
+              className="w-full h-10 pl-9 pr-16 text-sm bg-white border border-zinc-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600/20 focus:border-brand-600"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className="absolute right-1 top-1 h-8 px-2 text-sm text-brand-700 rounded hover:bg-brand-50"
+                onClick={() => {
+                  setSearch("");
+                  searchInput.current?.focus();
+                }}
+              >
+                Clear
+              </button>
+            )}
           </div>
           <div className="sm:col-span-3">
             <select
+              aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full h-10 px-3 text-sm bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-brand-600"
@@ -477,6 +496,7 @@ export function LibraryPage() {
           </div>
           <div className="sm:col-span-3">
             <select
+              aria-label="Sort papers"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
               className="w-full h-10 px-3 text-sm bg-white border border-zinc-200 rounded-lg focus:outline-none focus:border-brand-600"
@@ -487,6 +507,13 @@ export function LibraryPage() {
             </select>
           </div>
         </div>
+        <p role="status" aria-atomic="true" className="mt-2 text-xs text-zinc-600">
+          {loading
+            ? "Loading papers…"
+            : noMatches
+              ? "No papers match the current filters."
+              : `${papers.length} ${papers.length === 1 ? "paper" : "papers"} shown`}
+        </p>
       </Card>
 
       {/* Papers Grid / List */}
@@ -495,6 +522,12 @@ export function LibraryPage() {
           <CardSkeleton />
           <CardSkeleton />
         </div>
+      ) : noMatches ? (
+        <EmptyState
+          icon={<Search className="w-5 h-5" />}
+          title="No matching papers"
+          description="Try a different search or change the status filter."
+        />
       ) : papers.length === 0 ? (
         <EmptyState
           icon={<FileText className="w-5 h-5" />}
