@@ -1,5 +1,6 @@
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Button } from "./Button";
+import { getFocusableElements, cycleTabTarget } from "./dialogFocus";
 
 export function ConfirmDialog({
   open,
@@ -19,14 +20,40 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!open || loading) return;
+    if (!open) return;
+    // Remember the trigger so focus returns to it after the dialog closes.
+    restoreRef.current = document.activeElement as HTMLElement | null;
+    const dialog = dialogRef.current;
+    const focusables = dialog ? getFocusableElements(dialog) : [];
+    (focusables[0] ?? dialog)?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
+      // While the destructive action is loading the dialog must not be
+      // dismissed; Escape and the backdrop click stay blocked.
+      if (e.key === "Escape") {
+        if (!loading) onCancel();
+        return;
+      }
+      if (e.key !== "Tab" || !dialog) return;
+      const target = cycleTabTarget(
+        getFocusableElements(dialog),
+        document.activeElement,
+        e.shiftKey,
+      );
+      if (target) {
+        e.preventDefault();
+        (target as HTMLElement).focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      restoreRef.current?.focus?.();
+    };
   }, [open, loading, onCancel]);
 
   if (!open) return null;
@@ -38,9 +65,11 @@ export function ConfirmDialog({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         className="bg-white border border-zinc-200 rounded-2xl shadow-card max-w-md w-full p-6"
       >
         <h3 id={titleId} className="text-base font-semibold text-ink">

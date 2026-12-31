@@ -1,5 +1,6 @@
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
+import { getFocusableElements, cycleTabTarget } from "./dialogFocus";
 
 export function Modal({
   open,
@@ -17,14 +18,38 @@ export function Modal({
   maxWidth?: string;
 }) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    // Remember the trigger so focus can go back to it when the dialog closes.
+    restoreRef.current = document.activeElement as HTMLElement | null;
+    const dialog = dialogRef.current;
+    const focusables = dialog ? getFocusableElements(dialog) : [];
+    (focusables[0] ?? dialog)?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !dialog) return;
+      const target = cycleTabTarget(
+        getFocusableElements(dialog),
+        document.activeElement,
+        e.shiftKey,
+      );
+      if (target) {
+        e.preventDefault();
+        (target as HTMLElement).focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      restoreRef.current?.focus?.();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -36,9 +61,11 @@ export function Modal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         className={`bg-white border border-zinc-200 rounded-2xl shadow-card w-full ${maxWidth} max-h-[90vh] flex flex-col`}
       >
         <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-zinc-100">
