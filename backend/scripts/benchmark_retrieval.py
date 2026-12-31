@@ -79,10 +79,11 @@ async def index_papers(
     return chunk_ids
 
 
-async def benchmark(top_k: int) -> dict:
+async def benchmark(top_k: int, *, fixture: dict | None = None) -> dict:
     if top_k < 1:
         raise ValueError("top_k must be positive")
-    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    if fixture is None:
+        fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
     model = EmbeddingService()
     search = VectorService()
     results = []
