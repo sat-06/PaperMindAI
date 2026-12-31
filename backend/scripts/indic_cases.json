@@ -1,0 +1,74 @@
+{
+  "rice-water": {
+    "passage": "In a rice field trial, farmers irrigated only when a tube showed the water table had fallen fifteen centimetres below the surface. This schedule reduced irrigation demand while maintaining grain yield.",
+    "en": "Which watering schedule saved water without reducing rice yield?",
+    "hi": "धान की उपज घटाए बिना सिंचाई के किस तरीके से पानी बचा?",
+    "bn": "ধানের ফলন না কমিয়ে কোন সেচ পদ্ধতিতে জল সাশ্রয় হয়েছে?"
+  },
+  "rice-heat": {
+    "passage": "A second trial compared rice varieties during hot spells at flowering. Plots with early morning flowering had fewer empty grains because pollen was released before the daily temperature peak.",
+    "en": "Why did early flowering protect rice grains from heat?",
+    "hi": "जल्दी फूल खिलने से धान के दानों को गर्मी से कैसे बचाव मिला?",
+    "bn": "আগে ফুল ফোটায় ধানের দানা কীভাবে তাপ থেকে রক্ষা পেল?"
+  },
+  "solar-dust": {
+    "passage": "A rooftop study measured solar panel output after a dry season. Brushing half the panels at dawn removed dust and restored much of the lost power, even though their temperature stayed the same.",
+    "en": "What happened to solar power output after dust was removed?",
+    "hi": "धूल हटाने के बाद सौर पैनलों के बिजली उत्पादन में क्या बदलाव आया?",
+    "bn": "ধুলো সরানোর পর সৌর প্যানেলের বিদ্যুৎ উৎপাদনে কী পরিবর্তন হল?"
+  },
+  "solar-cooling": {
+    "passage": "Researchers mounted identical solar panels at different heights above a roof. Wider gaps increased airflow behind the panels, lowering cell temperature and improving power output on sunny afternoons.",
+    "en": "How did the gap above the roof help cool the panels?",
+    "hi": "छत और सौर पैनलों के बीच की जगह ने पैनलों को ठंडा रखने में कैसे मदद की?",
+    "bn": "ছাদ আর সৌর প্যানেলের মাঝের ফাঁক কীভাবে প্যানেল ঠান্ডা রাখতে সাহায্য করেছে?"
+  },
+  "rail-wait": {
+    "passage": "A railway timetable experiment staggered train arrivals at a busy junction. The revised schedule shortened the time passengers waited to change trains without adding extra services.",
+    "en": "How did timetable changes affect the wait between trains?",
+    "hi": "समय सारणी में बदलाव से ट्रेन बदलने के लिए इंतज़ार पर क्या असर पड़ा?",
+    "bn": "সময়সূচি বদলানোর ফলে ট্রেন পাল্টানোর জন্য অপেক্ষার সময়ে কী প্রভাব পড়ল?"
+  },
+  "rail-noise": {
+    "passage": "A field survey recorded sound beside railway tracks before and after a curved barrier was installed. Noise fell at nearby homes, with the largest reduction during freight train passages.",
+    "en": "When did the railway noise barrier help residents the most?",
+    "hi": "रेल की आवाज़ रोकने वाली दीवार से निवासियों को सबसे ज़्यादा फ़ायदा कब हुआ?",
+    "bn": "রেলের শব্দ আটকানোর দেয়াল থেকে বাসিন্দারা কখন সবচেয়ে বেশি উপকার পেলেন?"
+  },
+  "river-salt": {
+    "passage": "Monitoring stations measured salt in a river delta at several depths. During low river flow, dense seawater moved upstream along the bed before surface sensors registered a change.",
+    "en": "Where did the sensors first detect salt entering the river?",
+    "hi": "नदी में नमक आने का पता सेंसरों ने सबसे पहले कहाँ लगाया?",
+    "bn": "নদীতে লবণ ঢোকার কথা সেন্সরে প্রথম কোথায় ধরা পড়ে?"
+  },
+  "river-silt": {
+    "passage": "Sediment traps deployed near a river delta filled rapidly after heavy rain. Samples contained fine clay carried downstream from exposed slopes, explaining the increase in cloudy water.",
+    "en": "Why did the river turn cloudy after heavy rain?",
+    "hi": "तेज़ बारिश के बाद नदी का पानी मटमैला क्यों हो गया?",
+    "bn": "ভারী বৃষ্টির পর নদীর জল ঘোলা হয়ে গেল কেন?"
+  },
+  "school-pace": {
+    "passage": "In a classroom reading study, pupils read a short story aloud twice. Teachers timed each attempt and counted correct words per minute to measure changes in reading speed.",
+    "en": "How did teachers measure reading speed?",
+    "hi": "शिक्षकों ने पढ़ने की गति कैसे मापी?",
+    "bn": "শিক্ষকেরা পড়ার গতি কীভাবে মেপেছিলেন?"
+  },
+  "school-recall": {
+    "passage": "In a classroom study of story comprehension, pupils drew a map of the events after reading. A week later, this group recalled more details than pupils who simply copied the text.",
+    "en": "Which activity helped pupils remember story details a week later?",
+    "hi": "किस गतिविधि से बच्चों को एक हफ़्ते बाद कहानी की बातें याद रखने में मदद मिली?",
+    "bn": "কোন কাজটি এক সপ্তাহ পরেও পড়ুয়াদের গল্পের খুঁটিনাটি মনে রাখতে সাহায্য করেছিল?"
+  },
+  "sensor-life": {
+    "passage": "A forest monitoring network used battery powered acoustic sensors. Putting the radios to sleep between scheduled uploads doubled battery life without reducing the number of sound recordings.",
+    "en": "How did the forest sensors save battery power?",
+    "hi": "जंगल में लगे सेंसरों ने बैटरी की बिजली कैसे बचाई?",
+    "bn": "বনে বসানো সেন্সরগুলি কীভাবে ব্যাটারির শক্তি সাশ্রয় করেছিল?"
+  },
+  "sensor-birds": {
+    "passage": "Forest sensors recorded bird calls throughout the day. Comparing recordings with field observations showed that wind masked quiet calls, leading the detector to miss birds on exposed ridges.",
+    "en": "Why did the detector miss some bird calls in the forest?",
+    "hi": "जंगल में पक्षियों की कुछ आवाज़ें उपकरण क्यों नहीं पकड़ पाया?",
+    "bn": "বনে পাখির কিছু ডাক যন্ত্রটি ধরতে পারেনি কেন?"
+  }
+}
