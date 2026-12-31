@@ -1,5 +1,6 @@
 import React, { useEffect, useId } from "react";
 import { X } from "lucide-react";
+import { useDialogFocus } from "./useDialogFocus";
 
 export function Modal({
   open,
@@ -17,6 +18,7 @@ export function Modal({
   maxWidth?: string;
 }) {
   const titleId = useId();
+  const dialogRef = useDialogFocus(open);
 
   useEffect(() => {
     if (!open) return;
@@ -36,6 +38,8 @@ export function Modal({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

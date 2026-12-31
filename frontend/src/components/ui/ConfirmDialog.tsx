@@ -1,5 +1,6 @@
 import { useEffect, useId } from "react";
 import { Button } from "./Button";
+import { useDialogFocus } from "./useDialogFocus";
 
 export function ConfirmDialog({
   open,
@@ -19,6 +20,7 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const titleId = useId();
+  const dialogRef = useDialogFocus(open, loading);
 
   useEffect(() => {
     if (!open || loading) return;
@@ -38,6 +40,8 @@ export function ConfirmDialog({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
