@@ -12,6 +12,7 @@ async function loadHelpers() {
   const combined = await build({
     stdin: {
       contents: `
+        export * from "./bibtex.ts";
         export * from ${JSON.stringify(formatTsPath)};
         export * from ${JSON.stringify(demoDataTsPath)};
       `,
@@ -26,6 +27,30 @@ async function loadHelpers() {
     `data:text/javascript;base64,${Buffer.from(combined.outputFiles[0].text).toString("base64")}`
   );
 }
+
+test("BibTeX keeps a stable key, escapes metadata and separates authors", async () => {
+  const { formatBibTeX } = await loadHelpers();
+  const paper = {
+    id: "abcd-1234", title: "R&D: 50% {OCR} #1", authors: "Ada Lee, Jay Gala, et al.",
+    publication_year: 2024, venue: "A_B $ Labs",
+  };
+  const result = formatBibTeX(paper);
+  assert.equal(result, formatBibTeX(paper));
+  assert.equal(result, [
+    "@misc{r-2024-abcd1234,",
+    "  title = {{R\\&D: 50\\% \\{OCR\\} \\#1}},",
+    "  author = {Ada Lee and Jay Gala and others},",
+    "  year = {2024},",
+    "  howpublished = {A\\_B \\$ Labs}",
+    "}",
+  ].join("\n"));
+});
+
+test("BibTeX handles a non-Latin title and absent optional metadata", async () => {
+  const { formatBibTeX } = await loadHelpers();
+  const paper = { id: "abc", title: "भाषा", authors: null, publication_year: null, venue: " " };
+  assert.equal(formatBibTeX(paper), "@misc{paper-abc,\n  title = {{भाषा}}\n}");
+});
 
 test("formatBytes formats bytes, KB, and MB cleanly", async () => {
   const { formatBytes } = await loadHelpers();

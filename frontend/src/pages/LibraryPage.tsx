@@ -23,6 +23,7 @@ import { useAuth, useToast } from "../hooks/useAuth";
 import { ensureVisitorSession } from "../services/auth";
 import { papersApi } from "../services/papers";
 import type { Paper, PaperDetail, ProcessingJob } from "../types";
+import { formatBibTeX } from "../utils/bibtex";
 import { formatBytes, formatDate } from "../utils/format";
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
@@ -766,6 +767,20 @@ export function LibraryPage() {
                 <Badge tone="brand">{detailPaper.language}</Badge>
                 {detailPaper.is_scanned && <Badge tone="warning">Scanned PDF</Badge>}
               </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(formatBibTeX(detailPaper));
+                    showToast("BibTeX citation copied.", "success");
+                  } catch {
+                    showToast("Could not copy BibTeX. Check clipboard permissions and try again.", "error");
+                  }
+                }}
+              >
+                Copy BibTeX
+              </Button>
               {!detailPaper.id.startsWith("demo-") && (
                 <Button
                   size="sm"
