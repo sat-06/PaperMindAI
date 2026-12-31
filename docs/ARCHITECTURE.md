@@ -93,6 +93,53 @@ frontend/
 - **Demo Mode:** Works instantaneously without a running backend using `demoData.ts`.
 - **Live Mode:** Automatically provisions an isolated anonymous visitor identity (`visitorId` + `visitorSecret` in `localStorage`) exchanged for a scoped JWT via `POST /api/auth/visitor`. Cold-start probes (`/api/health/ready`) handle sleeping Render Free instances with exponential backoff.
 
+### How a live visitor reaches their papers
+
+The [API client](../frontend/src/services/api.ts) creates a UUID and a random
+secret in localStorage. The [session helper](../frontend/src/services/auth.ts)
+can reuse a valid token. When it needs a new one, the exchange looks like this.
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant API
+    participant DB
+    Browser->>API: POST /api/auth/visitor (visitor_id, visitor_secret)
+    API->>DB: Look up the visitor account
+    alt First visit
+        API->>DB: Save the account with a hash of the secret
+    else Returning visitor
+        API->>API: Verify the secret against the stored hash
+    end
+    API-->>Browser: JWT for the authenticated user
+    Browser->>API: Request with Authorization (Bearer JWT) and X-Visitor-Id
+    API->>API: Validate token and check visitor identity
+    API->>DB: Select records for the authenticated user
+    DB-->>API: Matching records
+    API-->>Browser: Workspace results
+```
+
+The [auth service](../backend/app/services/auth_service.py) issues a token
+with the account ID as its subject and the visitor UUID as a separate claim.
+The [authentication dependency](../backend/app/core/security.py) checks the
+token and loads an active account. The header alone cannot authenticate a request.
+
+For a nonempty X-Visitor-Id, the backend normalizes the header as a UUID.
+If the JWT contains a isitor_id claim, the header must match that claim.
+If the claim is absent, the header must match the token subject (sub).
+A mismatch returns HTTP 403.
+
+The [paper service](../backend/app/services/paper_service.py) scopes paper
+access to the user. The [vector service](../backend/app/services/vector_service.py)
+filters chunks by user ID before building a FAISS index and keys the cached
+index by that same ID.
+
+**Resetting the workspace** clears the local token, UUID and secret.
+[AuthContext](../frontend/src/context/AuthContext.tsx) switches to demo mode
+and starts a new session if the backend is online. The old records remain on
+the server. The new identity cannot retrieve them. Treat browser storage as
+sensitive because scripts running on the same origin can read it.
+
 ---
 
 ## 4. Database Schema
