@@ -17,6 +17,7 @@ from app.schemas.chat import (
     SendMessageRequest,
 )
 from app.services.rag_service import rag_service
+from app.utils.chat_export import conversation_markdown
 
 router = APIRouter(prefix="/api/chat", tags=["AI Research Assistant"])
 
@@ -58,27 +59,39 @@ async def get_conversation(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await rag_service.get_conversation(
-        db, current_user.id, conversation_id
-    )
+    return await _conversation_detail(db, current_user.id, conversation_id)
 
-    msgs = await rag_service.get_messages(
-        db, current_user.id, conversation_id
-    )
 
-    detail = ConversationDetailResponse(
+async def _conversation_detail(
+    db: AsyncSession, user_id: str, conversation_id: str
+) -> ConversationDetailResponse:
+    conv = await rag_service.get_conversation(db, user_id, conversation_id)
+    msgs = await rag_service.get_messages(db, user_id, conversation_id)
+    return ConversationDetailResponse(
         id=conv.id,
         title=conv.title,
         paper_ids=conv.paper_ids,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
-        messages=[
-            MessageResponse.model_validate(message)
-            for message in msgs
-        ],
+        messages=[MessageResponse.model_validate(message) for message in msgs],
     )
 
-    return detail
+
+@router.get("/conversations/{conversation_id}/export", response_class=Response)
+async def export_conversation(
+    conversation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conversation = await _conversation_detail(db, current_user.id, conversation_id)
+    return Response(
+        content=conversation_markdown(conversation.title, conversation.messages),
+        media_type="text/markdown",
+        headers={
+            "Content-Disposition": 'attachment; filename="conversation.md"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.post(

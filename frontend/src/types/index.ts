@@ -79,12 +79,12 @@ export interface PaperStatusResponse {
 }
 
 export interface CitationItem {
-  paper_id: string;
-  paper_title: string;
-  page_number: number;
-  chunk_id: string;
-  excerpt: string;
-  score: number;
+  paper_id: string | null;
+  paper_title: string | null;
+  page_number: number | null;
+  chunk_id: string | null;
+  excerpt: string | null;
+  score: number | null;
 }
 
 export interface ChatMessage {

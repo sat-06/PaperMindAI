@@ -1,4 +1,4 @@
-import { apiRequest, TIMEOUTS } from "./api";
+import { apiDownloadBlob, apiRequest, TIMEOUTS } from "./api";
 import type { ChatMessage, Conversation, ConversationDetail } from "../types";
 
 export const chatApi = {
@@ -13,6 +13,9 @@ export const chatApi = {
 
   getConversation: (conversationId: string) =>
     apiRequest<ConversationDetail>(`/api/chat/conversations/${conversationId}`),
+
+  exportConversation: (conversationId: string) =>
+    apiDownloadBlob(`/api/chat/conversations/${encodeURIComponent(conversationId)}/export`),
 
   sendMessage: (
     conversationId: string,

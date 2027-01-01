@@ -8,6 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiTsPath = path.resolve(__dirname, "../src/services/api.ts");
 const authTsPath = path.resolve(__dirname, "../src/services/auth.ts");
 const papersTsPath = path.resolve(__dirname, "../src/services/papers.ts");
+const chatTsPath = path.resolve(__dirname, "../src/services/chat.ts");
 const demoDataTsPath = path.resolve(__dirname, "../src/data/demoData.ts");
 
 async function loadModules(baseUrl = "https://api.example.com/") {
@@ -40,6 +41,7 @@ async function loadModules(baseUrl = "https://api.example.com/") {
         export * from ${JSON.stringify(apiTsPath)};
         export { authApi, ensureVisitorSession } from ${JSON.stringify(authTsPath)};
         export { papersApi } from ${JSON.stringify(papersTsPath)};
+        export { chatApi } from ${JSON.stringify(chatTsPath)};
         export * from ${JSON.stringify(demoDataTsPath)};
       `,
       resolveDir: path.dirname(apiTsPath),
@@ -349,6 +351,19 @@ test("ensureBackendReady stops cleanly at maxWaitMs and handles AbortSignal", as
     () => mod.ensureBackendReady({ signal: ac.signal, forceCheck: true }),
     (err) => err.isAborted === true
   );
+});
+
+test("downloads the selected conversation as authenticated Markdown", async () => {
+  const { mod } = await loadModules();
+  mod.setAuthToken("chat-token");
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, "https://api.example.com/api/chat/conversations/selected/export");
+    assert.equal(new Headers(options.headers).get("Authorization"), "Bearer chat-token");
+    return new Response("# Research notes", { headers: { "Content-Type": "text/markdown" } });
+  };
+  const blob = await mod.chatApi.exportConversation("selected");
+  assert.equal(blob.type, "text/markdown");
+  assert.equal(await blob.text(), "# Research notes");
 });
 
 test("dispatches auth:unauthorized on 401 in apiRequest and apiDownloadBlob", async () => {
