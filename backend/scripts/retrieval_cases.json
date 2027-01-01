@@ -14,6 +14,11 @@
       "Methods. An interrupted time series at six suburban rail stations used ticket gate entry and exit logs to estimate platform occupancy. We aggregated counts in 15-minute intervals and adjusted for day of week.",
       "Results. After the revised commuter train timetable, estimated peak platform crowding fell by 18 percent (95% CI 12 to 24 percent) relative to the projected trend. Median waiting time remained 12 minutes.",
       "Limitations. Passengers transferring between trains without crossing a railway ticket gate were absent from the data. This selection bias may have led to underestimation of platform occupancy at interchange stations."
+    ],
+    "loggers": [
+      "Methods. Forty vehicles carried the VX-310 position logger, which stored one reading every 5 seconds. Devices were calibrated before each survey week and faulty readings were removed by hand.",
+      "Methods. Twelve vehicles carried the KR-77 position logger, which stored one reading every 30 seconds. Devices were calibrated once before the survey and faulty readings were removed by a filter.",
+      "Results. Records from the DEPOTLOG-B archive covered 91 percent of planned trips, and records from the older archive covered 74 percent. Missing trips were spread evenly over the survey weeks."
     ]
   },
   "cases": [
@@ -24,6 +29,9 @@
     {"question": "Why can't we generalize the rural bus results to weekends?", "expected": ["rural:3"]},
     {"question": "Which passengers were missing from the railway data?", "expected": ["rail:3"]},
     {"question": "Compare the median wait reductions for rural and city buses.", "expected": ["rural:2", "city:2"]},
-    {"question": "How did the observation periods limit the two bus studies?", "expected": ["rural:3", "city:3"]}
+    {"question": "How did the observation periods limit the two bus studies?", "expected": ["rural:3", "city:3"]},
+    {"question": "How often did the KR-77 store a reading?", "expected": ["loggers:2"]},
+    {"question": "VX-310 calibration", "expected": ["loggers:1"]},
+    {"question": "What share of trips is in DEPOTLOG-B?", "expected": ["loggers:3"]}
   ]
 }

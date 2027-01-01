@@ -140,6 +140,7 @@ class RagService:
             top_k=top_k,
             paper_ids=target_paper_ids,
             min_score=0.05,
+            query_text=question.strip(),
         )
 
         chunk_ids = [cid for cid, _ in hits]

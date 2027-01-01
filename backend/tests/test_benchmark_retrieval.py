@@ -58,10 +58,25 @@ async def test_benchmark_ranks_fixture_evidence_offline(monkeypatch):
     report = await bench.benchmark(top_k=1)
     assert report["chunks"] == len(directions)
     assert report["mrr_at_k"] == 1
-    assert report["recall_at_k"] == 0.875
+    assert report["recall_at_k"] == pytest.approx(10 / 11)
     assert report["evidence_precision_at_k"] == 1
-    assert report["complete_evidence_at_k"] == 0.75
+    assert report["complete_evidence_at_k"] == pytest.approx(9 / 11)
     for row in report["results"]:
         assert row["retrieved"] == row["expected"][:1]
         assert row["evidence_sources"][row["expected"][0]] == 1
         assert row["complete_evidence"] == (len(row["expected"]) == 1)
+
+
+@pytest.mark.asyncio
+async def test_hybrid_benchmark_uses_the_question_text(monkeypatch):
+    import numpy as np
+
+    # With equal embeddings only BM25 can tell the pages apart.
+    monkeypatch.setattr(
+        bench.EmbeddingService,
+        "embed_texts_sync",
+        lambda self, texts: np.full((len(texts), 384), 384**-0.5, dtype=np.float32),
+    )
+    dense = await bench.benchmark(top_k=3)
+    hybrid = await bench.benchmark(top_k=3, hybrid=True)
+    assert hybrid["recall_at_k"] > dense["recall_at_k"]

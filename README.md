@@ -31,11 +31,11 @@ PaperMindAI addresses this by providing a unified, verifiable research pipeline 
 ## Key Features
 
 - **Digital & Scanned PDF Ingestion:** Streams PDFs safely (`MAX_DOCUMENT_SIZE_MB=15`, `MAX_PDF_PAGES=80`), extracts digital text page-by-page with `pypdf`, and falls back to Sarvam Document AI OCR (`MAX_OCR_PAGES=10`) for scanned papers.
-- **Citation-Grounded RAG Chat:** Multi-paper conversational Q&A backed by FAISS cosine retrieval and `sarvam-105b` with inline `[Source N]` citations and follow-up suggestions.
+- **Citation-Grounded RAG Chat:** Multi-paper conversational Q&A backed by hybrid FAISS and BM25 retrieval and `sarvam-105b` with inline `[Source N]` citations and follow-up suggestions.
 - **Structured Summarization:** Generates concise overviews, detailed analyses, objectives, methodologies, findings, limitations, and conclusions.
 - **Multi-Paper Comparison Matrix:** Compares 2–6 papers side-by-side across objectives, methodologies, datasets, models, results, limitations, and contributions.
 - **Research Gap Analysis:** Surfaces common themes, limitations, conflicting findings, and research opportunities while separating `source_supported_claims` from `ai_suggestions`.
-- **Semantic Passage Search:** Natural-language search across user-isolated 384-dimensional FAISS indexes.
+- **Hybrid Passage Search:** Natural-language and exact-term search across user-isolated 384-dimensional FAISS and BM25 indexes.
 - **Indic Language Translation:** Translates abstracts and notes across 10 Indic languages (`hi-IN`, `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `od-IN`, `pa-IN`, `ta-IN`, `te-IN`) with formal, colloquial, and code-mixed modes.
 - **Multilingual Audio Briefings:** Converts summaries into downloadable WAV briefings via Sarvam Bulbul TTS (`en-IN` + 10 Indic languages).
 - **Publication-Ready Exports:** Generates formatted PDF (`reportlab`) and DOCX (`python-docx`) reports.
@@ -239,15 +239,17 @@ pytest -v
 
 From `backend/`, after the one-time ONNX model download above, run
 `python -m scripts.benchmark_retrieval --top-k 3`. It uses local embeddings,
-an in-memory SQLite database and the application's FAISS search. It needs no
+an in-memory SQLite database and the application's search, once with FAISS alone
+(`dense`) and once combined with BM25 (`hybrid`). It needs no
 Sarvam key, uploaded papers or network connection.
 
-The [fixture](backend/scripts/retrieval_cases.json) contains three fictional
+The [fixture](backend/scripts/retrieval_cases.json) contains four fictional
 transport studies. Excerpts from their methods, results and limitations
 sections describe sampling periods, confidence intervals and selection bias.
 All text and numbers are synthetic. Each excerpt occupies one page and yields
-one chunk, identified by paper and one-based page number. Six questions
-require one page each. Two comparisons require a page from each bus study.
+one chunk, identified by paper and one-based page number. Nine questions
+require one page each, and three of them name a device or dataset. Two
+comparisons require a page from each bus study.
 
 The JSON maps every required page to its first one-based `[Source N]` position
 in the retrieved context. For example, if a comparison retrieves
@@ -255,7 +257,7 @@ in the retrieved context. For example, if a comparison retrieves
 `{"rural:2": null, "city:2": 1}`. The first result is relevant but the rural
 estimate cannot be cited from this context.
 
-The report gives each question equal weight in four measures.
+Each report gives each question equal weight in four measures.
 
 - **Recall@k** is the fraction of expected IDs found in the first k hits.
   Finding just one of two required pages scores 0.5.
