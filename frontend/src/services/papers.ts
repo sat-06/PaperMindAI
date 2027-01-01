@@ -1,18 +1,15 @@
 import { apiDownloadBlob, apiRequest, ensureBackendReady, TIMEOUTS } from "./api";
-import type { Paper, PaperDetail, PaperStatusResponse } from "../types";
+import type { Paper, PaperDetail, PaperListParams, PaperStatusResponse } from "../types";
 
 export const papersApi = {
-  list: (params?: {
-    search?: string;
-    status?: string;
-    sort_by?: string;
-    sort_dir?: string;
-  }) => {
+  list: (params?: PaperListParams) => {
     const qs = new URLSearchParams();
     if (params?.search) qs.set("search", params.search);
     if (params?.status && params.status !== "all") qs.set("status", params.status);
     if (params?.sort_by) qs.set("sort_by", params.sort_by);
     if (params?.sort_dir) qs.set("sort_dir", params.sort_dir);
+    if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params?.offset !== undefined) qs.set("offset", String(params.offset));
     const query = qs.toString();
     return apiRequest<Paper[]>(`/api/papers${query ? `?${query}` : ""}`, {
       timeoutMs: TIMEOUTS.DEFAULT,

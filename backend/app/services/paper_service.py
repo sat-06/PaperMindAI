@@ -570,6 +570,8 @@ class PaperService:
         status_filter: str | None = None,
         sort_by: str = "created_at",
         sort_dir: str = "desc",
+        limit: int | None = None,
+        offset: int = 0,
     ) -> list[ResearchPaper]:
         stmt = select(ResearchPaper).where(ResearchPaper.user_id == user_id)
         if status_filter and status_filter != "all":
@@ -583,7 +585,14 @@ class PaperService:
             )
 
         order_col = _ALLOWED_SORT_COLUMNS.get(sort_by, ResearchPaper.created_at)
-        stmt = stmt.order_by(order_col.asc() if sort_dir == "asc" else order_col.desc())
+        stmt = stmt.order_by(
+            order_col.asc() if sort_dir == "asc" else order_col.desc(),
+            ResearchPaper.id.asc(),
+        )
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list((await db.execute(stmt)).scalars().all())
 
     async def update_paper(

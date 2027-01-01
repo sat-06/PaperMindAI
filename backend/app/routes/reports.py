@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,10 +19,26 @@ router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
 @router.get("", response_model=list[ReportResponse])
 async def list_reports(
+    limit: int | None = Query(
+        default=None,
+        ge=1,
+        le=100,
+        description="Maximum number of reports to return (1-100). Omit for the full collection.",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Number of reports to skip before returning results.",
+    ),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = await report_service.list_reports(db, current_user.id)
+    rows = await report_service.list_reports(
+        db,
+        current_user.id,
+        limit=limit,
+        offset=offset,
+    )
     return [ReportResponse.model_validate(r) for r in rows]
 
 

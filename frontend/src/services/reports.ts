@@ -1,8 +1,14 @@
 import { apiDownloadBlob, apiRequest, ensureBackendReady, TIMEOUTS } from "./api";
-import type { DashboardStats, GeneratedReport } from "../types";
+import type { DashboardStats, GeneratedReport, ReportListParams } from "../types";
 
 export const reportsApi = {
-  list: () => apiRequest<GeneratedReport[]>("/api/reports"),
+  list: (params?: ReportListParams) => {
+    const qs = new URLSearchParams();
+    if (params?.limit !== undefined) qs.set("limit", String(params.limit));
+    if (params?.offset !== undefined) qs.set("offset", String(params.offset));
+    const query = qs.toString();
+    return apiRequest<GeneratedReport[]>(`/api/reports${query ? `?${query}` : ""}`);
+  },
 
   generate: (payload: {
     report_type: "summary" | "comparison" | "research_gaps";

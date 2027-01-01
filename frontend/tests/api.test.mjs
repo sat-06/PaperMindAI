@@ -8,6 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiTsPath = path.resolve(__dirname, "../src/services/api.ts");
 const authTsPath = path.resolve(__dirname, "../src/services/auth.ts");
 const papersTsPath = path.resolve(__dirname, "../src/services/papers.ts");
+const reportsTsPath = path.resolve(__dirname, "../src/services/reports.ts");
 const demoDataTsPath = path.resolve(__dirname, "../src/data/demoData.ts");
 
 async function loadModules(baseUrl = "https://api.example.com/") {
@@ -40,6 +41,7 @@ async function loadModules(baseUrl = "https://api.example.com/") {
         export * from ${JSON.stringify(apiTsPath)};
         export { authApi, ensureVisitorSession } from ${JSON.stringify(authTsPath)};
         export { papersApi } from ${JSON.stringify(papersTsPath)};
+        export { reportsApi } from ${JSON.stringify(reportsTsPath)};
         export * from ${JSON.stringify(demoDataTsPath)};
       `,
       resolveDir: path.dirname(apiTsPath),
@@ -90,6 +92,42 @@ test("uses VITE_API_BASE_URL, persists consistent visitor ID, and sends X-Visito
   assert.equal(capturedUrl, "https://papermindai-backend.example.com/api/papers");
   assert.equal(capturedAuth, "Bearer jwt-token-123");
   assert.equal(capturedVid, vid1);
+});
+
+test("list services forward optional pagination params and keep array responses", async () => {
+  const { mod } = await loadModules("https://api.example.com");
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const papers = await mod.papersApi.list({
+    search: "graph",
+    status: "completed",
+    sort_by: "title",
+    sort_dir: "asc",
+    limit: 25,
+    offset: 50,
+  });
+  const reports = await mod.reportsApi.list({ limit: 10, offset: 0 });
+  const defaultPapers = await mod.papersApi.list();
+  const defaultReports = await mod.reportsApi.list();
+
+  assert.deepEqual(papers, []);
+  assert.deepEqual(reports, []);
+  assert.deepEqual(defaultPapers, []);
+  assert.deepEqual(defaultReports, []);
+  assert.equal(
+    calls[0],
+    "https://api.example.com/api/papers?search=graph&status=completed&sort_by=title&sort_dir=asc&limit=25&offset=50"
+  );
+  assert.equal(calls[1], "https://api.example.com/api/reports?limit=10&offset=0");
+  assert.equal(calls[2], "https://api.example.com/api/papers");
+  assert.equal(calls[3], "https://api.example.com/api/reports");
 });
 
 test("ensureVisitorSession exchanges visitor credentials for JWT once and reuses it", async () => {

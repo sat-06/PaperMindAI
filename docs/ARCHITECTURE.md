@@ -69,6 +69,15 @@ backend/
 4. **Epistemic Separation in Research Gap Analysis**:
    - `ResearchGapAnalysis` explicitly separates `source_supported_claims` (paper title + page reference) from `ai_suggestions` and `research_opportunities`.
 
+### List Pagination Contract
+
+`GET /api/papers` and `GET /api/reports` keep their existing JSON array response. They accept optional query parameters:
+
+- `limit`: integer from 1 to 100. When omitted, the endpoint returns the full collection, preserving the existing behavior.
+- `offset`: integer greater than or equal to 0, defaulting to 0.
+
+Pagination is applied after authenticated `user_id` scoping and, for papers, after the existing `search` and `status` filters. Paper results keep `sort_by`/`sort_dir` ordering and use the paper `id` as a stable final tie-breaker; report results stay newest-first with the report `id` as a stable final tie-breaker. Invalid `limit` or `offset` values return HTTP 422. The TypeScript services in `frontend/src/services` expose the same optional parameters.
+
 ---
 
 ## 3. Frontend Architecture

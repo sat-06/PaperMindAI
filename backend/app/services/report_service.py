@@ -262,14 +262,23 @@ class ReportService:
             raise
         return record
 
-    async def list_reports(self, db: AsyncSession, user_id: str) -> list[GeneratedReport]:
-        rows = (
-            await db.execute(
-                select(GeneratedReport)
-                .where(GeneratedReport.user_id == user_id)
-                .order_by(GeneratedReport.created_at.desc())
-            )
-        ).scalars().all()
+    async def list_reports(
+        self,
+        db: AsyncSession,
+        user_id: str,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[GeneratedReport]:
+        stmt = (
+            select(GeneratedReport)
+            .where(GeneratedReport.user_id == user_id)
+            .order_by(GeneratedReport.created_at.desc(), GeneratedReport.id.asc())
+        )
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        rows = (await db.execute(stmt)).scalars().all()
         return list(rows)
 
     async def get_report(

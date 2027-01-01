@@ -38,6 +38,20 @@ export interface Paper {
   updated_at: string;
 }
 
+export interface PaginationParams {
+  limit?: number;
+  offset?: number;
+}
+
+export interface PaperListParams extends PaginationParams {
+  search?: string;
+  status?: string;
+  sort_by?: string;
+  sort_dir?: string;
+}
+
+export type ReportListParams = PaginationParams;
+
 export interface PaperChunk {
   id: string;
   paper_id: string;

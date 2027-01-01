@@ -33,6 +33,17 @@ async def list_papers(
     status_filter: str | None = Query(default=None, alias="status"),
     sort_by: str = Query(default="created_at"),
     sort_dir: str = Query(default="desc"),
+    limit: int | None = Query(
+        default=None,
+        ge=1,
+        le=100,
+        description="Maximum number of papers to return (1-100). Omit for the full collection.",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Number of papers to skip before returning results.",
+    ),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -43,6 +54,8 @@ async def list_papers(
         status_filter=status_filter,
         sort_by=sort_by,
         sort_dir=sort_dir,
+        limit=limit,
+        offset=offset,
     )
     return [PaperResponse.model_validate(p) for p in papers]
 
