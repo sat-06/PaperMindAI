@@ -92,20 +92,29 @@ function generateRandomSecret(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Fail closed so a blocked store cannot silently switch the visitor workspace.
+function withStorage<T>(operation: (storage: Storage) => T): T {
+  try {
+    return operation(localStorage);
+  } catch {
+    throw new Error("Cannot access visitor storage. Allow site storage or free up space, then reload.");
+  }
+}
+
 export function getOrCreateVisitorIdentity(): {
   visitorId: string;
   visitorSecret: string;
 } {
-  let visitorId = localStorage.getItem(VISITOR_ID_STORAGE_KEY);
-  let visitorSecret = localStorage.getItem(VISITOR_SECRET_STORAGE_KEY);
+  let visitorId = withStorage((storage) => storage.getItem(VISITOR_ID_STORAGE_KEY));
+  let visitorSecret = withStorage((storage) => storage.getItem(VISITOR_SECRET_STORAGE_KEY));
 
   if (!visitorId || visitorId.length < 32) {
     visitorId = generateUuidV4();
-    localStorage.setItem(VISITOR_ID_STORAGE_KEY, visitorId);
+    withStorage((storage) => storage.setItem(VISITOR_ID_STORAGE_KEY, visitorId!));
   }
   if (!visitorSecret || visitorSecret.length < 32) {
     visitorSecret = generateRandomSecret();
-    localStorage.setItem(VISITOR_SECRET_STORAGE_KEY, visitorSecret);
+    withStorage((storage) => storage.setItem(VISITOR_SECRET_STORAGE_KEY, visitorSecret!));
   }
   return { visitorId, visitorSecret };
 }
@@ -118,9 +127,9 @@ export function resetVisitorIdentity(): {
   visitorId: string;
   visitorSecret: string;
 } {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(VISITOR_ID_STORAGE_KEY);
-  localStorage.removeItem(VISITOR_SECRET_STORAGE_KEY);
+  withStorage((storage) => storage.removeItem(TOKEN_STORAGE_KEY));
+  withStorage((storage) => storage.removeItem(VISITOR_ID_STORAGE_KEY));
+  withStorage((storage) => storage.removeItem(VISITOR_SECRET_STORAGE_KEY));
   return getOrCreateVisitorIdentity();
 }
 
@@ -150,14 +159,14 @@ export class ApiError extends Error {
 }
 
 export function getAuthToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  return withStorage((storage) => storage.getItem(TOKEN_STORAGE_KEY));
 }
 
 export function setAuthToken(token: string | null): void {
   if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    withStorage((storage) => storage.setItem(TOKEN_STORAGE_KEY, token));
   } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    withStorage((storage) => storage.removeItem(TOKEN_STORAGE_KEY));
   }
 }
 

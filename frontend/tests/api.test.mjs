@@ -373,3 +373,24 @@ test("dispatches auth:unauthorized on 401 in apiRequest and apiDownloadBlob", as
   assert.equal(dispatchedEvents[0].type, "auth:unauthorized");
   assert.equal(dispatchedEvents[1].type, "auth:unauthorized");
 });
+
+test("blocked storage gives a recovery message without inventing a session", async () => {
+  const { mod } = await loadModules();
+  const expected = /Allow site storage.*reload/;
+  const deny = () => { throw new DOMException("Blocked", "SecurityError"); };
+  const working = globalThis.localStorage;
+  try {
+    globalThis.localStorage = { ...working, getItem: deny };
+    assert.throws(() => mod.getVisitorId(), expected);
+    assert.throws(() => mod.getAuthToken(), expected);
+    globalThis.localStorage = { ...working, setItem: deny };
+    assert.throws(() => mod.getOrCreateVisitorIdentity(), expected);
+    assert.throws(() => mod.setAuthToken("token"), expected);
+    globalThis.localStorage = { ...working, removeItem: deny };
+    assert.throws(() => mod.resetVisitorIdentity(), expected);
+    assert.throws(() => mod.setAuthToken(null), expected);
+  } finally {
+    globalThis.localStorage = working;
+  }
+  assert.deepEqual(mod.getOrCreateVisitorIdentity(), mod.getOrCreateVisitorIdentity());
+});
