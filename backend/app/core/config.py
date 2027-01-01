@@ -83,6 +83,9 @@ class Settings(BaseSettings):
     REMOTE_EMBEDDING_API_KEY: str = ""
     VECTOR_ADD_BATCH_SIZE: int = Field(default=32, ge=8, le=128)
     FAISS_CACHE_MAX_USERS: int = Field(default=5, ge=1, le=20)
+    HYBRID_SEARCH_ENABLED: bool = True
+    HYBRID_CANDIDATES: int = Field(default=50, ge=10, le=200)
+    HYBRID_RRF_K: int = Field(default=60, ge=1, le=1000)
 
     # Render Free Concurrency & Memory Guardrails
     MAX_CONCURRENT_PROCESSING: int = Field(default=1, ge=1, le=4)

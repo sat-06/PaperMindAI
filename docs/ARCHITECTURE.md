@@ -66,6 +66,8 @@ backend/
 3. **User-Isolated Ephemeral FAISS Recovery**:
    - 384-d float32 embeddings are persisted in `paper_chunks.embedding_bytes`.
    - `VectorService` maintains a bounded LRU cache (`FAISS_CACHE_MAX_USERS=5`) of per-user `faiss.IndexFlatIP` indexes rebuilt from the database whenever needed.
+   - Each cache entry also holds a BM25 index (`lexical_index.py`) of the same chunks, so exact identifiers and acronyms are found too. Both rankings are filtered by paper and then combined with Reciprocal Rank Fusion. Scores stay cosine similarities.
+   - `HYBRID_CANDIDATES` sets how many chunks each ranking contributes and `HYBRID_RRF_K` how much the top ranks count. `HYBRID_SEARCH_ENABLED=false` goes back to FAISS alone and skips building the BM25 index.
 4. **Epistemic Separation in Research Gap Analysis**:
    - `ResearchGapAnalysis` explicitly separates `source_supported_claims` (paper title + page reference) from `ai_suggestions` and `research_opportunities`.
 

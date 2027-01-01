@@ -79,7 +79,8 @@ async def index_papers(
     return chunk_ids
 
 
-async def benchmark(top_k: int) -> dict:
+async def benchmark(top_k: int, hybrid: bool = False) -> dict:
+    """Measure FAISS alone, or FAISS combined with BM25 if hybrid is true."""
     if top_k < 1:
         raise ValueError("top_k must be positive")
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -98,7 +99,12 @@ async def benchmark(top_k: int) -> dict:
                     raise ValueError(f"Unknown evidence IDs: {sorted(unknown)}")
                 query = model.embed_texts_sync([case["question"]])[0]
                 hits = await search.search_user_chunks(
-                    db, USER_ID, query, top_k=top_k, min_score=0.05
+                    db,
+                    USER_ID,
+                    query,
+                    top_k=top_k,
+                    min_score=0.05,
+                    query_text=case["question"] if hybrid else None,
                 )
                 ranked = [key for key, _ in hits]
                 results.append({**case, "retrieved": ranked, **score(case["expected"], ranked)})
@@ -122,4 +128,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.top_k < 1:
         parser.error("--top-k must be positive")
-    print(json.dumps(asyncio.run(benchmark(args.top_k)), indent=2))
+    reports = {
+        "dense": asyncio.run(benchmark(args.top_k)),
+        "hybrid": asyncio.run(benchmark(args.top_k, hybrid=True)),
+    }
+    print(json.dumps(reports, indent=2))

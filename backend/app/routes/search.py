@@ -1,4 +1,4 @@
-"""Semantic vector search routes backed by FAISS CPU."""
+"""Passage search routes backed by hybrid FAISS and BM25 retrieval."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ async def semantic_search(
         top_k=payload.top_k,
         paper_ids=payload.paper_ids,
         min_score=payload.min_score,
+        query_text=payload.query,
     )
     if not raw_hits:
         return SemanticSearchResponse(query=payload.query, total_hits=0, hits=[])

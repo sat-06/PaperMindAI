@@ -29,7 +29,7 @@ This roadmap tracks component stability, planned milestones, and curated contrib
 
 ### Phase 2: Retrieval Quality & Evaluation
 - [ ] Section-aware academic PDF chunking (detecting Abstract, Methods, Results, References)
-- [ ] Hybrid keyword (BM25) + FAISS semantic re-ranking for technical acronyms and equations
+- [x] Hybrid keyword (BM25) + FAISS semantic re-ranking for technical acronyms and equations
 - [ ] Offline RAG evaluation benchmark harness (citation precision, answer groundedness)
 - [ ] Surface OCR page-cap notifications (`MAX_OCR_PAGES`) clearly in paper detail UI
 
