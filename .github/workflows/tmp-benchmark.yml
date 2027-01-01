@@ -1,0 +1,38 @@
+name: Temporary benchmark
+on:
+  push:
+    branches: [tmp/benchmark]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements-dev.txt
+      - run: python scripts/download_onnx_model.py --output-dir ./models/all-MiniLM-L6-v2-onnx
+      - name: Benchmark
+        run: |
+          for k in 1 2 3; do python -m scripts.benchmark_retrieval --top-k $k > /tmp/$k.json; done
+          python - <<'P'
+          import json
+          for k in (1, 2, 3):
+              r = json.load(open(f"/tmp/{k}.json"))
+              for m in ("dense", "hybrid"):
+                  print("RESULT", k, m, {a: round(b, 3) for a, b in r[m].items() if a.endswith("at_k")})
+              for d, h in zip(r["dense"]["results"], r["hybrid"]["results"]):
+                  if d["retrieved"] != h["retrieved"]:
+                      print("DIFF", k, d["question"], d["expected"], d["retrieved"], h["retrieved"])
+          P
+      - name: Tests
+        env:
+          ENVIRONMENT: test
+          SARVAM_API_KEY: ci-dummy-sarvam-key
+          JWT_SECRET: ci-test-secret-key-at-least-32-characters-long
+        run: pytest -q
