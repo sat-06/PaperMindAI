@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Check,
   Copy,
+  Download,
   MessageSquarePlus,
   Send,
   Sparkles,
@@ -19,8 +20,12 @@ import { useAuth, useToast } from "../hooks/useAuth";
 import { ensureVisitorSession } from "../services/auth";
 import { chatApi } from "../services/chat";
 import { papersApi } from "../services/papers";
-import type { Conversation, ConversationDetail, Paper } from "../types";
+import type { CitationItem, Conversation, ConversationDetail, Paper } from "../types";
 import { formatDateTime } from "../utils/format";
+
+function hasSourceDetails(citation: CitationItem) {
+  return Boolean(citation.paper_title || citation.page_number || citation.excerpt);
+}
 
 export function ChatPage() {
   const { showToast } = useToast();
@@ -32,6 +37,7 @@ export function ChatPage() {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [deleteConvTarget, setDeleteConvTarget] = useState<Conversation | null>(null);
@@ -88,6 +94,24 @@ export function ChatPage() {
       setSelectedPaperIds(detail.paper_ids);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to open conversation.", "error");
+    }
+  }
+
+  async function exportConversation() {
+    if (!activeConv || isDemoMode || exporting) return;
+    setExporting(true);
+    try {
+      const blob = await chatApi.exportConversation(activeConv.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "conversation.md";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not export conversation.", "error");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -338,7 +362,7 @@ export function ChatPage() {
 
         {/* Right column: Active Chat Workspace */}
         <Card className="lg:col-span-8 flex flex-col min-h-[540px]" padding={false}>
-          <div className="px-5 py-3.5 border-b border-zinc-100 flex items-center justify-between">
+          <div className="px-5 py-3.5 border-b border-zinc-100 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-ink truncate">
                 {activeConv ? activeConv.title : "Start a Research Inquiry"}
@@ -347,9 +371,24 @@ export function ChatPage() {
                 Answers cite retrieved FAISS passages and exact page numbers
               </p>
             </div>
-            <Badge tone="brand">
-              <Sparkles className="w-3 h-3" /> Sarvam RAG
-            </Badge>
+            <div className="flex items-center gap-2">
+              {activeConv && !isDemoMode && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  icon={<Download className="w-3.5 h-3.5" />}
+                  loading={exporting}
+                  disabled={sending}
+                  onClick={exportConversation}
+                >
+                  Export Markdown
+                </Button>
+              )}
+              <Badge tone="brand">
+                <Sparkles className="w-3 h-3" /> Sarvam RAG
+              </Badge>
+            </div>
           </div>
 
           <div className="flex-1 p-5 space-y-5 overflow-y-auto max-h-[520px]">
@@ -400,20 +439,22 @@ export function ChatPage() {
                   </div>
 
                   {/* Verified Citations */}
-                  {msg.role === "assistant" && msg.citations.length > 0 && (
+                  {msg.role === "assistant" && msg.citations.some(hasSourceDetails) && (
                     <div className="mt-2.5 max-w-[88%] space-y-1.5">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                         Source Citations
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {msg.citations.map((cit, i) => (
+                        {msg.citations.map((cit, i) => hasSourceDetails(cit) && (
                           <div
                             key={`${cit.chunk_id}-${i}`}
                             className="p-2.5 rounded-xl bg-white border border-zinc-200/80 text-xs"
                           >
                             <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-brand-800">
-                              <span>[Source {i + 1}] Page {cit.page_number}</span>
-                              <span>Score {cit.score.toFixed(2)}</span>
+                              <span>
+                                [Source {i + 1}]{cit.page_number && ` Page ${cit.page_number}`}
+                              </span>
+                              {cit.score != null && <span>Score {cit.score.toFixed(2)}</span>}
                             </div>
                             <p className="font-semibold text-ink mt-1 truncate">
                               {cit.paper_title}

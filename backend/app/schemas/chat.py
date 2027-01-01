@@ -3,17 +3,35 @@
 from __future__ import annotations
 
 from datetime import datetime
+from math import isfinite
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class CitationItem(BaseModel):
-    paper_id: str
-    paper_title: str
-    page_number: int
-    chunk_id: str
-    excerpt: str
-    score: float
+    paper_id: str | None = None
+    paper_title: str | None = None
+    page_number: int | None = None
+    chunk_id: str | None = None
+    excerpt: str | None = None
+    score: float | None = None
+
+    @field_validator("paper_title", "excerpt", "paper_id", "chunk_id", mode="before")
+    @classmethod
+    def valid_text(cls, value: object) -> str | None:
+        return value if isinstance(value, str) and value.strip() else None
+
+    @field_validator("page_number", mode="before")
+    @classmethod
+    def valid_page(cls, value: object) -> int | None:
+        if isinstance(value, str) and value.isdecimal() and len(value) <= 10:
+            value = int(value)
+        return value if type(value) is int and value > 0 else None
+
+    @field_validator("score", mode="before")
+    @classmethod
+    def valid_score(cls, value: object) -> float | None:
+        return value if type(value) in (float, int) and isfinite(value) else None
 
 
 class CreateConversationRequest(BaseModel):
@@ -37,6 +55,14 @@ class MessageResponse(BaseModel):
     citations: list[CitationItem]
     follow_up_questions: list[str]
     created_at: datetime
+
+    @field_validator("citations", mode="before")
+    @classmethod
+    def stored_citations(cls, value: object) -> list:
+        if not isinstance(value, list):
+            return []
+        # Keep the original positions so [Source N] still points to the right record.
+        return [item if isinstance(item, (dict, CitationItem)) else {} for item in value]
 
 
 class ConversationResponse(BaseModel):
