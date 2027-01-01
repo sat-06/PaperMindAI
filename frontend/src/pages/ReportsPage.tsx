@@ -19,9 +19,12 @@ import type {
 } from "../types";
 import { formatBytes, formatDateTime } from "../utils/format";
 
+import { sortReports, type ReportOrder } from "../utils/sortReports";
+
 export function ReportsPage() {
   const { showToast } = useToast();
   const { appMode, backendAvailability } = useAuth();
+  const [order, setOrder] = useState<ReportOrder>("newest");
   const [reports, setReports] = useState<GeneratedReport[]>([]);
   const [summaries, setSummaries] = useState<Summary[]>([]);
   const [comparisons, setComparisons] = useState<Comparison[]>([]);
@@ -129,7 +132,7 @@ export function ReportsPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${rep.title.replace(/[^a-zA-Z0-9_-]/g, "_")}.${rep.file_format}`;
+      a.download = `${(rep.title || "report").replace(/[^a-zA-Z0-9_-]/g, "_")}.${rep.file_format}`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -242,6 +245,20 @@ export function ReportsPage() {
 
       <Card>
         <CardHeader title="Report History" subtitle={`${reports.length} exported report(s)`} />
+        {reports.length > 0 && (
+          <label className="flex items-center gap-2 text-sm mb-3">
+            Sort reports
+            <select
+              className="h-10 px-3 text-sm bg-white border border-zinc-200 rounded-lg"
+              value={order}
+              onChange={(event) => setOrder(event.target.value as ReportOrder)}
+            >
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="title">Title (A–Z)</option>
+            </select>
+          </label>
+        )}
         {reports.length === 0 ? (
           <EmptyState
             icon={<FileText className="w-5 h-5" />}
@@ -250,13 +267,13 @@ export function ReportsPage() {
           />
         ) : (
           <div className="divide-y divide-zinc-100">
-            {reports.map((rep) => (
+            {sortReports(reports, order).map((rep) => (
               <div
                 key={rep.id}
                 className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink truncate">{rep.title}</p>
+                  <p className="text-sm font-semibold text-ink truncate">{rep.title || "Untitled report"}</p>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <Badge tone="brand">{rep.file_format.toUpperCase()}</Badge>
                     <Badge>{rep.report_type.replace("_", " ")}</Badge>
