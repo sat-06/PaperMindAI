@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { loadLatest } from "../utils/loadLatest";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
   Eye,
@@ -62,30 +63,29 @@ export function LibraryPage() {
 
   const isDemoMode = appMode === "demo";
 
-  const fetchLivePapers = useCallback(async () => {
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
     if (isDemoMode || backendAvailability !== "online") {
+      setLoading(false);
       return;
     }
     setLoading(true);
-    try {
-      await ensureVisitorSession();
-      const list = await papersApi.list({
-        search: search.trim() || undefined,
-        status: statusFilter,
-        sort_by: sortBy,
-        sort_dir: sortBy === "title" ? "asc" : "desc",
-      });
-      setLivePapers(list);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Failed to load papers.", "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [isDemoMode, backendAvailability, search, statusFilter, sortBy, showToast]);
-
-  useEffect(() => {
-    fetchLivePapers();
-  }, [fetchLivePapers]);
+    return loadLatest(
+      async () => {
+        await ensureVisitorSession();
+        return papersApi.list({
+          search: search.trim() || undefined,
+          status: statusFilter,
+          sort_by: sortBy,
+          sort_dir: sortBy === "title" ? "asc" : "desc",
+        });
+      },
+      setLivePapers,
+      (err) => showToast(err instanceof Error ? err.message : "Failed to load papers.", "error"),
+      () => setLoading(false),
+    );
+  }, [isDemoMode, backendAvailability, search, statusFilter, sortBy, showToast, refresh]);
 
   const filteredDemoPapers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -340,7 +340,7 @@ export function LibraryPage() {
       if (detailPaper?.id === paperId) {
         setDetailPaper(updated);
       }
-      fetchLivePapers();
+      setRefresh((value) => value + 1);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Reprocessing failed.", "error");
     } finally {
@@ -378,7 +378,7 @@ export function LibraryPage() {
       showToast("Paper deleted from visitor library and storage.", "success");
       setDeleteTarget(null);
       if (detailPaper?.id === deleteTarget.id) setDetailOpen(false);
-      fetchLivePapers();
+      setRefresh((value) => value + 1);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Delete failed.", "error");
     } finally {
